@@ -6,18 +6,19 @@
 - **מנהל** נכנס ב־`…/#admin` עם סיסמה.
 - הכול נשמר ב־Google Drive של המנהל, דרך שרת קטן ב־Google Apps Script. אין שרת חיצוני, אין תשלום, ואין תלות במחשב.
 
-## התקנה, פעם אחת (אפשר הכול מהטלפון)
+## התקנה, פעם אחת (אפשר הכול מהטלפון, כ־10 דקות)
 
-1. **האתר:** הקבצים בתיקייה הזו עולים לריפו ב־GitHub, ומפעילים GitHub Pages:
-   Settings ← Pages ← Deploy from a branch ← `main` ותיקיית השורש `/ (root)`.
-   בחשבון GitHub חינמי Pages עובד רק בריפו ציבורי. זה בסדר: אין בקוד סיסמאות או מידע אישי, הכול יושב ב־Drive.
-2. **השרת:** פותחים באתר את `…/#admin`. כל עוד `config.js` ריק, מופיע מסך התקנה עם ארבעה צעדים:
+1. **הריפו ציבורי:** ב־GitHub, בריפו הזה: Settings ← General ← למטה ב־Danger Zone: Change visibility ← Public.
+   בחשבון GitHub חינמי, Pages עובד רק בריפו ציבורי. זה בסדר: אין בקוד סיסמאות, ומלבד רשימת השמות ההתחלתית אין בו מידע אישי. הקלפים, התמונות והקישורים האישיים נשמרים רק ב־Drive שלך.
+2. **האתר באוויר:** Settings ← Pages ← Source: Deploy from a branch ← `main` ← `/ (root)` ← Save.
+   אחרי דקה-שתיים האתר עולה ב־https://idoomri2001-design.github.io/team-b-farewell/
+3. **השרת:** פותחים את https://idoomri2001-design.github.io/team-b-farewell/#admin. כל עוד `config.js` ריק, מופיע מסך התקנה עם ארבעה צעדים:
    1. העתקת קוד השרת (כפתור).
    2. פרויקט חדש ב־[script.google.com](https://script.google.com/create), הדבקה במקום מה שכתוב שם, שמירה, ואז
       Deploy ← New deployment ← Web app, עם `Execute as: Me` ו־`Who has access: Anyone`.
       גוגל תבקש הרשאה: Advanced ← Go to … (unsafe) ← Allow. זה הקוד שלך, בחשבון שלך.
    3. הדבקת ה־Web app URL (מסתיים ב־`/exec`) ובחירת סיסמת מנהל.
-   4. העתקת השורה ל־`config.js` ב־GitHub, ו־Commit. אחרי דקה-שתיים רענון פותח את מסך הניהול.
+   4. העתקת השורה ל־`config.js` ב־GitHub (יש כפתור שפותח את הקובץ לעריכה), ו־Commit. אחרי דקה-שתיים רענון פותח את מסך הניהול.
 
    כדאי לעשות את צעד 3 מיד אחרי ה־Deploy: מי שבוחר ראשון את סיסמת המנהל הוא המנהל.
 
