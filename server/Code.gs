@@ -14,12 +14,13 @@ const APP = 'team-b-farewell';
 const TZ = 'Asia/Jerusalem';
 const DEFAULT_TITLE = 'צוות ב׳ נפרדים';
 const SEED = ['רותם', 'נדב', 'שקד', 'עמית', 'יואב', 'אלון', 'הראל', 'גלעד', 'טליה', 'עידן', 'עומר', 'אסף', 'דורון', 'ליאור', 'יונתן כהן', 'מתן לוי'];
-const LIMITS = { text: 8000, letter: 8000, reply: 400, photos: 3, upload: 20 * 1024 * 1024, name: 40, title: 60 };
+const LIMITS = { text: 8000, letter: 8000, reply: 400, photos: 3, upload: 10 * 1024 * 1024, name: 40, title: 60 };
 const PHASES = ['setup', 'writing', 'viewing'];
 
 // ---------- entry points ----------
 
 function doGet() {
+  try { ensureData_(); } catch (err) { /* the next request tries again */ }
   return out_({ ok: true, app: APP });
 }
 
@@ -27,7 +28,7 @@ function doPost(e) {
   let q;
   try { q = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
   catch (err) { return out_({ ok: false, error: 'bad_request' }); }
-  try { return out_(route_(q || {})); }
+  try { ensureData_(); return out_(route_(q || {})); }
   catch (err) { return out_({ ok: false, error: (err && err.code) || 'server', message: String((err && err.message) || err) }); }
 }
 
@@ -76,6 +77,16 @@ function dataFile_() {
 // Every save bumps a revision, also kept in Script Properties. Before a change, the data file must
 // be at least that new, so a slow Drive read can never make a change overwrite the one before it.
 // (If it stays older for a few seconds, someone restored a backup by hand: that copy wins.)
+// The very first request creates the data file and folders. Done under the lock, so two first
+// requests at the same moment can't each make their own data file.
+function ensureData_() {
+  if (props_().getProperty('DATA_ID')) return;
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) fail_('busy');
+  try { dataFile_(); mediaFolder_(); backupFolder_(); }
+  finally { lock.releaseLock(); }
+}
+
 function load_(forChange) {
   const want = forChange ? Number(props_().getProperty('REV') || 0) : 0;
   for (let i = 0; ; i++) {
@@ -270,7 +281,12 @@ function route_(q) {
   switch (a) {
     case 'me': return view_(d0, me0);
     case 'media': return media_(d0, me0, String(q.id || ''));
-    case 'up': return mutate_(d => upload_(d, person_(d, me0.id), q));
+    case 'up': {
+      if (d0.phase !== 'writing') fail_('closed');
+      const u = storeUpload_(me0, q);
+      try { return mutate_(d => registerUpload_(d, person_(d, me0.id), u)); }
+      catch (err) { try { u.file.setTrashed(true); } catch (e2) { /* already gone */ } throw err; }
+    }
     case 'save': return mutate_(d => saveCard_(d, person_(d, me0.id), q));
     case 'del': return mutate_(d => deleteCard_(d, person_(d, me0.id), q));
     case 'letter': return mutate_(d => saveLetter_(d, person_(d, me0.id), q));
@@ -352,8 +368,9 @@ function view_(d, me) {
 
 // ---------- writing ----------
 
-function upload_(d, me, q) {
-  if (d.phase !== 'writing') fail_('closed');
+// The slow part of an upload (decoding, writing the file to Drive) runs outside the lock, so many
+// people adding photos at the same time don't wait in line behind each other.
+function storeUpload_(me, q) {
   const kind = q.kind === 'audio' ? 'audio' : 'photo';
   const mime = String(q.mime || '').toLowerCase().split(';')[0];
   if (kind === 'photo' && !/^image\/(jpeg|png|webp|gif|heic|heif)$/.test(mime)) fail_('bad_type');
@@ -361,11 +378,14 @@ function upload_(d, me, q) {
   const bytes = Utilities.base64Decode(String(q.data || ''));
   if (!bytes.length) fail_('empty');
   if (bytes.length > LIMITS.upload) fail_('too_big');
-  const blob = Utilities.newBlob(bytes, mime, kind + '-' + me.id + '-' + now_());
-  const f = mediaFolder_().createFile(blob);
-  const id = f.getId();
-  d.media[id] = { owner: me.id, mime: mime, kind: kind, size: bytes.length, created: now_() };
-  return { ok: true, id: id };
+  const f = mediaFolder_().createFile(Utilities.newBlob(bytes, mime, kind + '-' + me.id + '-' + now_()));
+  return { file: f, id: f.getId(), mime: mime, kind: kind, size: bytes.length };
+}
+
+function registerUpload_(d, me, u) {
+  if (d.phase !== 'writing') fail_('closed');
+  d.media[u.id] = { owner: me.id, mime: u.mime, kind: u.kind, size: u.size, created: now_() };
+  return { ok: true, id: u.id };
 }
 
 function ownMedia_(d, me, id, kind) {

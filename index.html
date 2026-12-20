@@ -416,7 +416,8 @@ a.btn{text-decoration:none}
 <div id="toast" role="status" aria-live="polite"></div>
 <input type="file" id="pickPhoto" accept="image/*" multiple hidden>
 <input type="file" id="pickAudio" accept="audio/*" hidden>
-<script src="config.js?v=1"></script>
+<!-- config.js changes once, at setup: always load it fresh so a cached empty copy never hides the server -->
+<script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
 <script src="pdf.js?v=1"></script>
 <script src="app.js?v=1"></script>
 </body>

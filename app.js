@@ -75,7 +75,7 @@ function countdown(ms) {
   const h = Math.floor(s / 3600); s -= h * 3600;
   const m = Math.floor(s / 60); s -= m * 60;
   const p = n => String(n).padStart(2, '0');
-  return d ? `${d}d ${p(h)}:${p(m)}:${p(s)}` : `${p(h)}:${p(m)}:${p(s)}`;
+  return `${p(h + d * 24)}:${p(m)}:${p(s)}`;
 }
 const plural = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
 function initials(name) {
@@ -408,7 +408,18 @@ const T = {
     setInterval(() => this.tick(), 1000);
   },
 
-  async load(first) {
+  // One request at a time: a refresh asked for while another is on its way shares it.
+  load(first) {
+    if (!this.inflight) this.inflight = this.fetchMe(first).finally(() => { this.inflight = null; });
+    return this.inflight;
+  },
+  // At the reveal moment every phone wants the new card; a few seconds of random spread keeps
+  // them from all reaching the server in the same second.
+  refreshSoon() {
+    if (this.refreshT) return;
+    this.refreshT = setTimeout(() => { this.refreshT = null; this.load(); }, 1500 + Math.random() * 4500);
+  },
+  async fetchMe(first) {
     try {
       const r = await api('me', { t: TOKEN });
       banner('');
@@ -455,14 +466,14 @@ const T = {
     clearTimeout(this.timer);
     const nx = this.d && this.d.viewing && this.d.viewing.next;
     if (!nx) return;
-    const ms = nx - serverNow() + 2500;
-    if (ms > 0 && ms < 2147483000) this.timer = setTimeout(() => this.load(), ms);
+    const ms = nx - serverNow();
+    if (ms > 0 && ms < 2147483000) this.timer = setTimeout(() => this.refreshSoon(), ms);
   },
   tick() {
     $$('[data-cd]').forEach(el => {
       const left = Number(el.dataset.cd) - serverNow();
       el.textContent = countdown(left);
-      if (left <= 0 && !el.dataset.fired) { el.dataset.fired = 1; setTimeout(() => this.load(), 2500); }
+      if (left <= 0 && !el.dataset.fired) { el.dataset.fired = 1; this.refreshSoon(); }
     });
   },
 
@@ -588,7 +599,7 @@ const T = {
     }
     const opened = V.cards.length;
     const next = V.next
-      ? `<h2>הקלף הבא ייפתח ${esc(when(V.next))}</h2>${V.next - serverNow() < 2 * 864e5 ? `<div class="count" data-cd="${V.next}">${countdown(V.next - serverNow())}</div>` : ''}`
+      ? `<h2>הקלף הבא ייפתח ${esc(when(V.next))}</h2>${V.next - serverNow() < 864e5 ? `<div class="count" data-cd="${V.next}">${countdown(V.next - serverNow())}</div>` : ''}`
       : `<h2>הקלף הבא ייפתח בקרוב</h2>`;
     let h = `<section class="glass waiting" style="margin-top:${after ? 16 : 6}px">
       <div class="mini-card">${miniBack()}</div>
@@ -763,11 +774,14 @@ function autosize(ta) {
 // ======================================================================
 const Composer = {
   st: null, rec: null, stream: null, chunks: [], recT0: 0, recTick: null,
+  // Drafts are kept per writer: one phone may have opened more than one personal link.
+  dkey: toId => `tbf_draft_${T.d.me.id}_${toId}`,
   open(toId) {
     const d = T.d, p = d.people.find(x => x.id === toId);
     if (!p) return;
     const c = d.written.find(x => x.to === toId);
-    const dr = ls.json('tbf_draft_' + toId);
+    const dkey = this.dkey(toId);
+    const dr = ls.json(dkey);
     let text = c ? c.text : '', restored = false;
     if (dr && dr.text && (!c || dr.at > (c.updated || 0)) && dr.text !== text) { text = dr.text; restored = true; }
     this.st = {
@@ -792,7 +806,7 @@ const Composer = {
       this.st.dirty = true;
       cnt();
       clearTimeout(this.dt);
-      this.dt = setTimeout(() => ls.set('tbf_draft_' + toId, JSON.stringify({ text: ta.value, at: serverNow() })), 400);
+      this.dt = setTimeout(() => ls.set(dkey, JSON.stringify({ text: ta.value, at: serverNow() })), 400);
     });
     cnt();
     this.renderAtt();
@@ -901,7 +915,7 @@ const Composer = {
   },
   async pickAudio(file) {
     if (!file) return;
-    if (file.size > 20 * 1024 * 1024) return toast('הקובץ גדול מדי (עד 20MB)', true);
+    if (file.size > 10 * 1024 * 1024) return toast('הקובץ גדול מדי (עד 10MB)', true);
     const dur = await new Promise(res => {
       const a = new Audio();
       a.preload = 'metadata';
@@ -941,7 +955,7 @@ const Composer = {
       const r = await api('save', { t: TOKEN, to: st.to, text, photos, audio, audioDur: audio ? st.audio.dur : null });
       const W = T.d.written, i = W.findIndex(x => x.to === st.to);
       if (i >= 0) W[i] = r.card; else W.push(r.card);
-      ls.del('tbf_draft_' + st.to);
+      ls.del(this.dkey(st.to));
       ls.set(T.cacheKey(), JSON.stringify(T.d));
       st.dirty = false;
       const name = st.name;
@@ -959,7 +973,7 @@ const Composer = {
     try {
       await api('del', { t: TOKEN, to: st.to });
       T.d.written = T.d.written.filter(x => x.to !== st.to);
-      ls.del('tbf_draft_' + st.to);
+      ls.del(this.dkey(st.to));
       ls.set(T.cacheKey(), JSON.stringify(T.d));
       st.dirty = false;
       closeSheet(true);
@@ -1169,7 +1183,7 @@ const A = {
     else status = 'הפתיחה האוטומטית מושהית. אפשר לפתוח ידנית.';
     let h = `<section class="glass"><b style="font:700 19px var(--h)">${viewing ? `נפתחו ${R.count} מתוך ${R.N}` : 'תזמון הפתיחה'}</b>
       <p class="sub" style="margin:4px 0 0">${esc(status)}</p>
-      ${viewing && R.next && R.next - serverNow() < 2 * 864e5 ? `<div class="count" style="font-size:30px" data-cd="${R.next}">${countdown(R.next - serverNow())}</div>` : ''}
+      ${viewing && R.next && R.next - serverNow() < 864e5 ? `<div class="count" style="font-size:30px" data-cd="${R.next}">${countdown(R.next - serverNow())}</div>` : ''}
       ${viewing && R.N ? `<div class="bar2"><i style="width:${(R.count / R.N) * 100}%"></i></div>` : ''}</section>`;
     h += `<section class="glass" style="margin-top:12px">
       <div class="row"><div class="grow"><b>פתיחה אוטומטית</b><div class="sub">כל פעם נפתח לכל חניך הקלף הבא שלו</div></div><input type="checkbox" class="sw" id="sAuto" ${rule.auto ? 'checked' : ''} aria-label="פתיחה אוטומטית"></div>

@@ -268,6 +268,37 @@ test('the owner can clear a forgotten admin password from the editor', () => {
   ok(S5.call({ a: 'adm', pw: 'another' }));
 });
 
+test('an upload that lands just as the writing closes is refused and its file thrown away', () => {
+  const S6 = loadServer();
+  S6.setNow(T0);
+  ok(S6.call({ a: 'adm.claim', pw: PW }));
+  ok(S6.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  const t6 = S6.data().people[0].token;
+  const store = S6.ctx.storeUpload_;
+  let fileId = null;
+  S6.ctx.storeUpload_ = (me, q) => {             // the admin closes the writing while the photo uploads
+    const u = store(me, q);
+    fileId = u.id;
+    ok(S6.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+    return u;
+  };
+  err(S6.call({ a: 'up', t: t6, kind: 'photo', mime: 'image/jpeg', data: Buffer.from('X').toString('base64') }), 'closed');
+  assert.ok(fileId && S6.files.get(fileId).trashed);
+  assert.ok(!S6.data().media[fileId]);
+  S6.ctx.storeUpload_ = store;
+  err(S6.call({ a: 'up', t: t6, kind: 'photo', mime: 'image/jpeg', data: Buffer.from('X').toString('base64') }), 'closed');
+});
+
+test('the first request makes exactly one data file', () => {
+  const S7 = loadServer();
+  S7.ctx.doGet();
+  const id = S7.props.get('DATA_ID');
+  assert.ok(id && S7.props.get('MEDIA_ID') && S7.props.get('BACKUP_ID'));
+  ok(S7.call({ a: 'adm.claim', pw: PW }));
+  assert.equal(S7.props.get('DATA_ID'), id);
+  assert.equal(Array.from(S7.files.values()).filter(f => f.name === 'data.json').length, 1);
+});
+
 test('a busy lock answers "busy" rather than crashing', () => {
   const S4 = loadServer({ lockBusy: true });
   err(S4.call({ a: 'adm.claim', pw: PW }), 'busy');
