@@ -239,4 +239,38 @@ test('a fresh run: back to writing is fine while nothing is open', () => {
   ok(S2.call({ a: 'adm', pw: 'newpass' }));
 });
 
+test('a slow Drive read never makes a change overwrite the one before it', () => {
+  const S3 = loadServer();
+  S3.setNow(T0);
+  ok(S3.call({ a: 'adm.claim', pw: PW }));
+  ok(S3.call({ a: 'adm.title', pw: PW, title: 'ראשון' }));
+  S3.staleReads(3);                              // the next 3 reads still see the file before 'ראשון'
+  ok(S3.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  const d = S3.data();
+  assert.equal(d.title, 'ראשון');                // not lost
+  assert.equal(d.phase, 'writing');
+  assert.ok(S3.sleeps() >= 1);
+  assert.equal(String(d.rev), S3.props.get('REV'));
+  // a backup restored by hand (older rev) is accepted after a short wait instead of blocking forever
+  S3.props.set('REV', String(d.rev + 50));
+  const before = S3.sleeps();
+  ok(S3.call({ a: 'adm.title', pw: PW, title: 'אחרי שחזור' }));
+  assert.equal(S3.data().title, 'אחרי שחזור');
+  assert.ok(S3.sleeps() - before >= 12);
+});
+
+test('the owner can clear a forgotten admin password from the editor', () => {
+  const S5 = loadServer();
+  ok(S5.call({ a: 'adm.claim', pw: PW }));
+  S5.ctx.resetAdminPassword();
+  err(S5.call({ a: 'adm', pw: PW }), 'no_admin');
+  ok(S5.call({ a: 'adm.claim', pw: 'another' }));
+  ok(S5.call({ a: 'adm', pw: 'another' }));
+});
+
+test('a busy lock answers "busy" rather than crashing', () => {
+  const S4 = loadServer({ lockBusy: true });
+  err(S4.call({ a: 'adm.claim', pw: PW }), 'busy');
+});
+
 console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);

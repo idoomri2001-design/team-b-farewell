@@ -31,6 +31,13 @@ function doPost(e) {
   catch (err) { return out_({ ok: false, error: (err && err.code) || 'server', message: String((err && err.message) || err) }); }
 }
 
+// Forgot the admin password? In the Apps Script editor choose this function at the top and press Run,
+// then open the site with #admin and choose a new one. Only the owner of the script can run it.
+function resetAdminPassword() {
+  mutate_(d => { d.admin = null; });
+  Logger.log('Admin password cleared. Open the site with #admin to choose a new one.');
+}
+
 function out_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
@@ -66,16 +73,25 @@ function dataFile_() {
   return f;
 }
 
-function load_() {
-  const d = JSON.parse(dataFile_().getBlob().getDataAsString('UTF-8'));
-  return migrate_(d);
+// Every save bumps a revision, also kept in Script Properties. Before a change, the data file must
+// be at least that new, so a slow Drive read can never make a change overwrite the one before it.
+// (If it stays older for a few seconds, someone restored a backup by hand: that copy wins.)
+function load_(forChange) {
+  const want = forChange ? Number(props_().getProperty('REV') || 0) : 0;
+  for (let i = 0; ; i++) {
+    const d = migrate_(JSON.parse(dataFile_().getBlob().getDataAsString('UTF-8')));
+    if (!want || (d.rev || 0) >= want || i >= 12) return d;
+    Utilities.sleep(250);
+  }
 }
 
 function save_(d) {
   d.updated = now_();
+  d.rev = (d.rev || 0) + 1;
   const f = dataFile_();
   backup_(f);
   f.setContent(JSON.stringify(d));
+  props_().setProperty('REV', String(d.rev));
 }
 
 // Once a day, keep a copy of the data as it was before the first change of that day.
@@ -91,9 +107,9 @@ function backup_(f) {
 // Every change runs under one lock: read, change, write.
 function mutate_(fn) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
+  if (!lock.tryLock(25000)) fail_('busy');
   try {
-    const d = load_();
+    const d = load_(true);
     const r = fn(d);
     save_(d);
     return r;

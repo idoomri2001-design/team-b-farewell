@@ -108,7 +108,9 @@ const ERRS = {
   exists: 'כבר הוגדרה סיסמת מנהל.',
   no_api: 'האתר עוד לא מחובר לשרת.',
   bad_time: 'שעה לא תקינה.',
-  no_name: 'צריך שם.'
+  no_name: 'צריך שם.',
+  busy: 'השרת עמוס כרגע. נסו שוב בעוד רגע.',
+  server: 'תקלה בשרת. נסו שוב בעוד רגע.'
 };
 function E(code, message) { const e = new Error(message || code); e.code = code; return e; }
 const errMsg = e => (e && (ERRS[e.code] || (e.message && e.message !== e.code && e.message))) || 'משהו השתבש. נסו שוב.';
@@ -124,7 +126,10 @@ async function api(a, body = {}, opt = {}) {
   } catch (e) {
     throw E(e && e.name === 'AbortError' ? 'timeout' : 'network');
   } finally { if (to) clearTimeout(to); }
-  if (!j || !j.ok) throw E((j && j.error) || 'server', j && j.message);
+  if (!j || !j.ok) {
+    if (j && j.error === 'server') console.warn('server error:', j.message);
+    throw E((j && j.error) || 'server', j && j.message);
+  }
   if (j.now) SKEW = j.now - Date.now();
   return j;
 }

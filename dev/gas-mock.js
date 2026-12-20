@@ -27,6 +27,7 @@ function loadServer(opts = {}) {
   let seq = 0;
   const props = new Map();
   let clock = null;
+  let sleeps = 0;
 
   function blob(buf, mime, name) {
     const b = {
@@ -41,12 +42,13 @@ function loadServer(opts = {}) {
   }
   function mkFile(name, buf, mime) {
     const id = 'f' + (++seq) + crypto.randomBytes(6).toString('hex');
-    const f = { id, name, buf, mime, trashed: false };
+    const f = { id, name, buf, mime, trashed: false, prev: null, stale: 0 };
     f.api = {
       getId: () => id,
       getName: () => f.name,
-      getBlob: () => blob(f.buf, f.mime, f.name),
-      setContent: s => { f.buf = Buffer.from(String(s), 'utf8'); return f.api; },
+      // f.stale > 0: the next reads still see the content from before the last write (a slow Drive)
+      getBlob: () => (f.stale > 0 && f.prev ? (f.stale--, blob(f.prev, f.mime, f.name)) : blob(f.buf, f.mime, f.name)),
+      setContent: s => { f.prev = f.buf; f.buf = Buffer.from(String(s), 'utf8'); return f.api; },
       setTrashed: v => { f.trashed = !!v; return f.api; },
       isTrashed: () => f.trashed,
       getUrl: () => 'https://drive.google.com/file/d/' + id,
@@ -79,6 +81,7 @@ function loadServer(opts = {}) {
     },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
+      sleep: () => { sleeps++; },
       base64Decode: s => toBytes(Buffer.from(String(s), 'base64')),
       base64Encode: b => (typeof b === 'string' ? Buffer.from(b, 'utf8') : fromBytes(b)).toString('base64'),
       newBlob: (bytes, mime, name) => blob(fromBytes(bytes), mime, name),
@@ -93,7 +96,8 @@ function loadServer(opts = {}) {
         setProperty: (k, v) => { props.set(k, String(v)); }
       })
     },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    Logger: { log: () => {} },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => !opts.lockBusy, releaseLock() {} }) },
     ContentService: {
       createTextOutput: s => ({ setMimeType() { return this; }, getContent: () => s }),
       MimeType: { JSON: 'application/json' }
@@ -111,7 +115,10 @@ function loadServer(opts = {}) {
     files,
     setNow: t => { clock = t; },
     now: () => ctx.now_(),
-    data: () => JSON.parse(ctx.DriveApp.getFileById(props.get('DATA_ID')).getBlob().getDataAsString()),
+    data: () => JSON.parse(files.get(props.get('DATA_ID')).buf.toString('utf8')),
+    staleReads: n => { files.get(props.get('DATA_ID')).stale = n; },
+    sleeps: () => sleeps,
+    props,
     formatDate
   };
 }
