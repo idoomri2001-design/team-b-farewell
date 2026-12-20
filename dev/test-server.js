@@ -1,0 +1,242 @@
+// Tests for server/Code.gs, run in Node with the stand-in services: node dev/test-server.js
+const assert = require('assert/strict');
+const { loadServer } = require('./gas-mock');
+
+let passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('ok  ' + name); }
+  catch (e) { console.log('FAIL ' + name); console.log(e); process.exitCode = 1; }
+}
+const ok = r => { assert.equal(r.ok, true, JSON.stringify(r)); return r; };
+const err = (r, code) => { assert.equal(r.ok, false, JSON.stringify(r)); assert.equal(r.error, code, JSON.stringify(r)); return r; };
+
+// Wall-clock time in Israel → ms (via the server's own helper, checked separately below).
+const S = loadServer();
+const il = (y, m, d, hh, mm) => S.ctx.localMs_(y, m, d, hh, mm);
+
+test('Israel time: winter is UTC+2, summer is UTC+3', () => {
+  assert.equal(il(2026, 12, 21, 20, 0), Date.UTC(2026, 11, 21, 18, 0));
+  assert.equal(il(2026, 7, 1, 20, 0), Date.UTC(2026, 6, 1, 17, 0));
+});
+
+test('moments cross the end of daylight saving time', () => {
+  const rule = { auto: true, time: '20:00', days: [0, 1, 2, 3, 4, 5, 6] };
+  const m = S.ctx.moments_(rule, il(2026, 10, 23, 12, 0), il(2026, 10, 27, 23, 0), 10);
+  assert.deepEqual(Array.from(m), [
+    Date.UTC(2026, 9, 23, 17, 0), Date.UTC(2026, 9, 24, 17, 0),
+    Date.UTC(2026, 9, 25, 18, 0), Date.UTC(2026, 9, 26, 18, 0), Date.UTC(2026, 9, 27, 18, 0)
+  ]);
+});
+
+test('moments skip days that are off and stop at max', () => {
+  // 2026-12-20 is a Sunday (0). Only Sunday to Thursday.
+  const rule = { auto: true, time: '08:30', days: [0, 1, 2, 3, 4] };
+  const m = S.ctx.moments_(rule, il(2026, 12, 20, 9, 0), il(2027, 1, 2, 9, 0), 100);
+  const days = m.map(t => new Date(t + 2 * 3600000).getUTCDay());
+  assert.ok(days.every(x => x <= 4));
+  assert.equal(m.length, 9); // Mon 21 .. Thu 24, Sun 27 .. Thu 31 = 4 + 5
+  assert.equal(S.ctx.moments_(rule, il(2026, 12, 20, 9, 0), il(2027, 1, 2, 9, 0), 3).length, 3);
+  assert.equal(S.ctx.moments_({ ...rule, days: [] }, 0, Date.now(), 5).length, 0);
+});
+
+// ---------- a whole run ----------
+const T0 = il(2026, 12, 21, 10, 0); // Monday morning
+S.setNow(T0);
+const PW = 'secret1';
+let A; // admin view
+const tok = name => A.people.find(p => p.name === name).token;
+const pid = name => A.people.find(p => p.name === name).id;
+const me = name => S.call({ a: 'me', t: tok(name) });
+
+test('no admin yet, then claim', () => {
+  err(S.call({ a: 'adm', pw: PW }), 'no_admin');
+  err(S.call({ a: 'adm.claim', pw: '12' }), 'short');
+  A = ok(S.call({ a: 'adm.claim', pw: PW }));
+  err(S.call({ a: 'adm.claim', pw: 'other' }), 'exists');
+  err(S.call({ a: 'adm', pw: 'wrong' }), 'unauthorized');
+  A = ok(S.call({ a: 'adm', pw: PW }));
+  assert.equal(A.people.length, 16);
+  assert.equal(A.phase, 'setup');
+  assert.equal(new Set(A.people.map(p => p.token)).size, 16);
+});
+
+test('a wrong link is refused', () => {
+  err(S.call({ a: 'me', t: 'nope' }), 'unauthorized');
+  err(S.call({ a: 'me' }), 'unauthorized');
+});
+
+test('setup: a trainee sees only that it has not started', () => {
+  const r = ok(me('רותם'));
+  assert.equal(r.phase, 'setup');
+  assert.equal(r.people, undefined);
+  err(S.call({ a: 'save', t: tok('רותם'), to: pid('נדב'), text: 'x' }), 'closed');
+});
+
+let photoId, audioId;
+test('writing: cards, uploads, letters', () => {
+  A = ok(S.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  const r = ok(me('רותם'));
+  assert.equal(r.phase, 'writing');
+  assert.equal(r.people.length, 15);
+  assert.ok(!r.people.some(p => p.name === 'רותם'));
+  assert.equal(r.sealed, 0);
+
+  photoId = ok(S.call({ a: 'up', t: tok('רותם'), kind: 'photo', mime: 'image/jpeg', data: Buffer.from('JPEGDATA').toString('base64') })).id;
+  audioId = ok(S.call({ a: 'up', t: tok('רותם'), kind: 'audio', mime: 'audio/mp4', data: Buffer.from('AUDIO').toString('base64') })).id;
+  err(S.call({ a: 'up', t: tok('רותם'), kind: 'photo', mime: 'text/html', data: 'eA==' }), 'bad_type');
+
+  const c = ok(S.call({ a: 'save', t: tok('רותם'), to: pid('נדב'), text: '  =1+1 שלום אחי\r\nזוכר?  ', photos: [photoId, 'fake'], audio: audioId, audioDur: 12.4 })).card;
+  assert.equal(c.text, '=1+1 שלום אחי\nזוכר?');
+  assert.deepEqual(c.photos, [photoId]);
+  assert.equal(c.audio, audioId);
+
+  err(S.call({ a: 'save', t: tok('רותם'), to: pid('רותם'), text: 'me' }), 'bad_target');
+  err(S.call({ a: 'save', t: tok('רותם'), to: pid('נדב'), text: '   ' }), 'empty');
+  // someone else's upload cannot be attached
+  ok(S.call({ a: 'save', t: tok('שקד'), to: pid('נדב'), text: 'משקד', photos: [photoId] }));
+  assert.deepEqual(S.data().cards.find(x => x.from === pid('שקד')).photos, []);
+
+  assert.equal(ok(me('נדב')).sealed, 2);
+  ok(S.call({ a: 'letter', t: tok('נדב'), text: 'מכתב לעצמי' }));
+  assert.equal(ok(me('נדב')).letter.text, 'מכתב לעצמי');
+});
+
+test('writing: media only for its uploader', () => {
+  const r = ok(S.call({ a: 'media', t: tok('רותם'), id: photoId }));
+  assert.equal(Buffer.from(r.data, 'base64').toString(), 'JPEGDATA');
+  err(S.call({ a: 'media', t: tok('נדב'), id: photoId }), 'forbidden');
+  ok(S.call({ a: 'adm.media', pw: PW, id: photoId }));
+});
+
+test('editing a card trashes the files it no longer uses', () => {
+  const p2 = ok(S.call({ a: 'up', t: tok('רותם'), kind: 'photo', mime: 'image/png', data: Buffer.from('PNG').toString('base64') })).id;
+  ok(S.call({ a: 'save', t: tok('רותם'), to: pid('נדב'), text: 'שלום אחי, גרסה 2', photos: [p2], audio: audioId }));
+  assert.equal(S.ctx.DriveApp.getFileById(photoId).isTrashed(), true);
+  photoId = p2;
+  assert.equal(ok(me('נדב')).sealed, 2);
+});
+
+test('staff write to trainees but get no cards and no letter', () => {
+  A = ok(S.call({ a: 'adm.person', pw: PW, name: 'המפקד', role: 'staff' }));
+  const r = ok(me('המפקד'));
+  assert.equal(r.me.role, 'staff');
+  assert.equal(r.sealed, undefined);
+  assert.equal(r.people.length, 16);
+  ok(S.call({ a: 'save', t: tok('המפקד'), to: pid('נדב'), text: 'מהמפקד' }));
+  err(S.call({ a: 'save', t: tok('רותם'), to: pid('המפקד'), text: 'לסגל' }), 'bad_target');
+  err(S.call({ a: 'letter', t: tok('המפקד'), text: 'x' }), 'not_trainee');
+});
+
+test('a removed trainee gets nothing and cannot log in', () => {
+  A = ok(S.call({ a: 'adm.remove', pw: PW, id: pid('ליאור') }));
+  err(me('ליאור'), 'unauthorized');
+  assert.ok(!ok(me('רותם')).people.some(p => p.name === 'ליאור'));
+  A = ok(S.call({ a: 'adm.remove', pw: PW, id: pid('ליאור'), restore: true }));
+  ok(me('ליאור'));
+});
+
+test('admin sees all cards but not the text of letters', () => {
+  A = ok(S.call({ a: 'adm', pw: PW }));
+  assert.equal(A.cards.length, 3);
+  assert.ok(A.cards.every(c => typeof c.text === 'string'));
+  assert.deepEqual(Object.keys(A.letters), [pid('נדב')]);
+  assert.equal(A.letters[pid('נדב')].text, undefined);
+});
+
+let viewStart;
+test('viewing: writing closes, order is shuffled, nothing open yet', () => {
+  viewStart = T0 + 3600000; // 11:00
+  S.setNow(viewStart);
+  A = ok(S.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  assert.equal(A.reveal.N, 4); // נדב: 3 cards + letter
+  assert.equal(A.order[pid('נדב')].length, 4);
+  assert.equal(A.order[pid('נדב')][3], 'L');
+  assert.equal(A.reveal.count, 0);
+  assert.equal(A.reveal.next, il(2026, 12, 21, 20, 0));
+  err(S.call({ a: 'save', t: tok('רותם'), to: pid('נדב'), text: 'late' }), 'closed');
+  const v = ok(me('נדב')).viewing;
+  assert.equal(v.cards.length, 0);
+  assert.equal(v.remaining, 4);
+  assert.equal(v.total, 4);
+  assert.equal(v.next, il(2026, 12, 21, 20, 0));
+  assert.equal(ok(me('רותם')).viewing.total, 0);
+  err(S.call({ a: 'media', t: tok('נדב'), id: photoId }), 'forbidden');
+});
+
+test('viewing: one card opens at the set hour, a second the next day', () => {
+  S.setNow(il(2026, 12, 21, 19, 59));
+  assert.equal(ok(me('נדב')).viewing.cards.length, 0);
+  S.setNow(il(2026, 12, 21, 20, 0));
+  let v = ok(me('נדב')).viewing;
+  assert.equal(v.cards.length, 1);
+  assert.equal(v.cards[0].at, il(2026, 12, 21, 20, 0));
+  assert.equal(v.next, il(2026, 12, 22, 20, 0));
+  S.setNow(il(2026, 12, 22, 21, 0));
+  v = ok(me('נדב')).viewing;
+  assert.equal(v.cards.length, 2);
+  assert.equal(v.remaining, 2);
+  assert.ok(v.cards.every(c => c.fromName));
+});
+
+test('viewing: open now, pause, letter comes last, then done', () => {
+  A = ok(S.call({ a: 'adm.open', pw: PW }));
+  assert.equal(A.reveal.count, 3);
+  A = ok(S.call({ a: 'adm.rule', pw: PW, auto: false, time: '20:00', days: [0, 1, 2, 3, 4, 5, 6] }));
+  S.setNow(il(2026, 12, 25, 21, 0));
+  assert.equal(ok(S.call({ a: 'adm', pw: PW })).reveal.count, 3);
+  let v = ok(me('נדב')).viewing;
+  assert.equal(v.next, null);
+  A = ok(S.call({ a: 'adm.rule', pw: PW, auto: true, time: '07:15', days: [5] })); // Fridays only
+  assert.equal(A.reveal.count, 3);
+  assert.equal(A.reveal.next, il(2027, 1, 1, 7, 15));
+  S.setNow(il(2027, 1, 1, 7, 15));
+  v = ok(me('נדב')).viewing;
+  assert.equal(v.cards.length, 4);
+  assert.equal(v.cards[3].id, 'L');
+  assert.equal(v.cards[3].text, 'מכתב לעצמי');
+  assert.equal(v.remaining, 0);
+  assert.equal(v.next, null);
+  err(S.call({ a: 'adm.open', pw: PW }), 'done');
+});
+
+test('viewing: open media, mark opened, send a heart and a thank-you', () => {
+  const card = ok(me('נדב')).viewing.cards.find(c => c.fromName === 'רותם');
+  assert.ok(card);
+  const r = ok(S.call({ a: 'media', t: tok('נדב'), id: card.photos[0] }));
+  assert.equal(Buffer.from(r.data, 'base64').toString(), 'PNG');
+  ok(S.call({ a: 'open', t: tok('נדב'), id: card.id }));
+  ok(S.call({ a: 'open', t: tok('נדב'), id: 'L' }));
+  err(S.call({ a: 'open', t: tok('רותם'), id: card.id }), 'not_open');
+  ok(S.call({ a: 'heart', t: tok('נדב'), id: card.id, heart: true, reply: 'תודה אחי ❤️' }));
+  err(S.call({ a: 'heart', t: tok('שקד'), id: card.id, heart: true }), 'not_found');
+  const w = ok(me('רותם')).written.find(c => c.id === card.id);
+  assert.equal(w.heart, true);
+  assert.equal(w.reply, 'תודה אחי ❤️');
+  const v = ok(me('נדב')).viewing;
+  assert.ok(v.cards.find(c => c.id === card.id).opened);
+  assert.ok(v.cards.find(c => c.id === 'L').opened);
+});
+
+test('viewing: cannot go back once cards opened; hidden cards disappear', () => {
+  err(S.call({ a: 'adm.phase', pw: PW, phase: 'writing' }), 'started');
+  const c = A.cards.find(x => x.from === pid('שקד'));
+  A = ok(S.call({ a: 'adm.hide', pw: PW, id: c.id, hidden: true }));
+  assert.ok(!ok(me('נדב')).viewing.cards.some(x => x.id === c.id));
+});
+
+test('a fresh run: back to writing is fine while nothing is open', () => {
+  const S2 = loadServer();
+  S2.setNow(T0);
+  ok(S2.call({ a: 'adm.claim', pw: PW }));
+  ok(S2.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  const B = ok(S2.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  assert.equal(B.reveal.N, 0);
+  const B2 = ok(S2.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  assert.equal(B2.phase, 'writing');
+  assert.equal(B2.order, null);
+  ok(S2.call({ a: 'adm.pw', pw: PW, next: 'newpass' }));
+  err(S2.call({ a: 'adm', pw: PW }), 'unauthorized');
+  ok(S2.call({ a: 'adm', pw: 'newpass' }));
+});
+
+console.log(`\n${passed} passed${process.exitCode ? ', some FAILED' : ''}`);
