@@ -231,6 +231,8 @@ main{animation:in .35s ease both}
 
 /* waiting */
 .waiting{text-align:center;padding:26px 20px}
+/* short centred lines break evenly, so no single word is left alone on the last line */
+.waiting h2,.waiting p,.empty h2,.empty p,.celebrate h2,.celebrate p,.top h1{text-wrap:balance}
 .waiting .mini-card{width:74px;height:104px;margin:0 auto 16px;position:relative;animation:bob 5s ease-in-out infinite}
 .waiting h2{margin:0;font:700 21px/1.3 var(--h)}
 .count{font:700 40px/1 var(--r);letter-spacing:.02em;margin:14px 0 6px;color:var(--gold);direction:ltr;font-variant-numeric:tabular-nums}

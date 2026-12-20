@@ -299,6 +299,49 @@ test('the first request makes exactly one data file', () => {
   assert.equal(Array.from(S7.files.values()).filter(f => f.name === 'data.json').length, 1);
 });
 
+test('a passing Drive error is retried, and the data file is never replaced', () => {
+  const S8 = loadServer();
+  S8.setNow(T0);
+  ok(S8.call({ a: 'adm.claim', pw: PW }));
+  const id = S8.props.get('DATA_ID'), media = S8.props.get('MEDIA_ID');
+  S8.flaky(3);                                   // the next three Drive lookups fail
+  ok(S8.call({ a: 'adm.title', pw: PW, title: 'אחרי תקלה' }));
+  assert.equal(S8.data().title, 'אחרי תקלה');
+  S8.down(true);                                 // Drive stays down for longer than the retries
+  err(S8.call({ a: 'adm', pw: PW }), 'server');
+  err(S8.call({ a: 'me', t: S8.data().people[0].token }), 'server');
+  S8.down(false);
+  assert.equal(S8.props.get('DATA_ID'), id);
+  assert.equal(Array.from(S8.files.values()).filter(f => f.name === 'data.json').length, 1);
+  ok(S8.call({ a: 'adm', pw: PW }));
+  ok(S8.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  S8.flaky(2);                                   // an upload during a hiccup still lands in the same folder
+  ok(S8.call({ a: 'up', t: S8.data().people[0].token, kind: 'photo', mime: 'image/jpeg', data: Buffer.from('X').toString('base64') }));
+  assert.equal(S8.props.get('MEDIA_ID'), media);
+});
+
+test("a hidden card keeps its turn, and the countdown skips to the next card the trainee will see", () => {
+  const S9 = loadServer();
+  S9.setNow(T0);
+  let B = ok(S9.call({ a: 'adm.claim', pw: PW }));
+  ok(S9.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  const tk = n => B.people.find(p => p.name === n).token, id = n => B.people.find(p => p.name === n).id;
+  ['רותם', 'שקד', 'עמית'].forEach(n => ok(S9.call({ a: 'save', t: tk(n), to: id('נדב'), text: 'מ' + n })));
+  ok(S9.call({ a: 'save', t: tk('נדב'), to: id('רותם'), text: 'לרותם' }));
+  B = ok(S9.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  const ord = B.order[id('נדב')];
+  B = ok(S9.call({ a: 'adm.hide', pw: PW, id: ord[1], hidden: true }));   // the second turn
+  S9.setNow(il(2026, 12, 21, 21, 0));                                    // after the first evening
+  const v = ok(S9.call({ a: 'me', t: tk('נדב') })).viewing;
+  assert.equal(v.cards.length, 1);
+  assert.equal(v.remaining, 1);
+  assert.equal(v.total, 2);
+  assert.equal(v.next, il(2026, 12, 23, 20, 0));                        // not the 22nd: that turn is the hidden card
+  const g = ok(S9.call({ a: 'me', t: tk('רותם') })).viewing;            // one card: opened, nothing more to wait for
+  assert.equal(g.cards.length, 1);
+  assert.equal(g.next, null);
+});
+
 test('a busy lock answers "busy" rather than crashing', () => {
   const S4 = loadServer({ lockBusy: true });
   err(S4.call({ a: 'adm.claim', pw: PW }), 'busy');

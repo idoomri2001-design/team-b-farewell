@@ -55,20 +55,35 @@ function now_() { return Date.now(); }
 
 function props_() { return PropertiesService.getScriptProperties(); }
 
+// Drive sometimes fails for a moment ("Service error: Drive"). Try again a few times before giving up.
+function retry_(fn) {
+  for (let i = 0; ; i++) {
+    try { return fn(); }
+    catch (err) { if (i >= 3) throw err; Utilities.sleep(300 * (i + 1)); }
+  }
+}
+
+// A folder that is really gone (deleted, or in the trash) is made again; a passing error is only retried.
 function folder_(key, name, parent) {
   const p = props_(), id = p.getProperty(key);
-  if (id) { try { const f = DriveApp.getFolderById(id); if (!f.isTrashed || !f.isTrashed()) return f; } catch (err) { /* recreate */ } }
-  const f = parent ? parent.createFolder(name) : DriveApp.createFolder(name);
+  if (id) {
+    let f = null;
+    try { f = retry_(() => DriveApp.getFolderById(id)); } catch (err) { /* gone: make a new one */ }
+    if (f && !f.isTrashed()) return f;
+  }
+  const f = parent ? parent().createFolder(name) : DriveApp.createFolder(name);
   p.setProperty(key, f.getId());
   return f;
 }
 function rootFolder_() { return folder_('FOLDER_ID', 'צוות ב׳ נפרדים – נתונים'); }
-function mediaFolder_() { return folder_('MEDIA_ID', 'מדיה', rootFolder_()); }
-function backupFolder_() { return folder_('BACKUP_ID', 'גיבויים', rootFolder_()); }
+function mediaFolder_() { return folder_('MEDIA_ID', 'מדיה', rootFolder_); }
+function backupFolder_() { return folder_('BACKUP_ID', 'גיבויים', rootFolder_); }
 
+// The data file is made once. After that a Drive error is retried and then reported, never answered
+// with a new empty file: that would quietly start the whole course over with new links.
 function dataFile_() {
   const p = props_(), id = p.getProperty('DATA_ID');
-  if (id) { try { return DriveApp.getFileById(id); } catch (err) { /* recreate */ } }
+  if (id) return retry_(() => DriveApp.getFileById(id));
   const f = rootFolder_().createFile('data.json', JSON.stringify(fresh_()), 'application/json');
   p.setProperty('DATA_ID', f.getId());
   return f;
@@ -90,7 +105,8 @@ function ensureData_() {
 function load_(forChange) {
   const want = forChange ? Number(props_().getProperty('REV') || 0) : 0;
   for (let i = 0; ; i++) {
-    const d = migrate_(JSON.parse(dataFile_().getBlob().getDataAsString('UTF-8')));
+    const f = dataFile_();
+    const d = migrate_(JSON.parse(retry_(() => f.getBlob().getDataAsString('UTF-8'))));
     if (!want || (d.rev || 0) >= want || i >= 12) return d;
     Utilities.sleep(250);
   }
@@ -99,9 +115,9 @@ function load_(forChange) {
 function save_(d) {
   d.updated = now_();
   d.rev = (d.rev || 0) + 1;
-  const f = dataFile_();
+  const f = dataFile_(), s = JSON.stringify(d);
   backup_(f);
-  f.setContent(JSON.stringify(d));
+  retry_(() => f.setContent(s));               // writing the same text twice is harmless
   props_().setProperty('REV', String(d.rev));
 }
 
@@ -353,12 +369,18 @@ function view_(d, me) {
       at: at, opened: c.opened || null, heart: !!c.heart, reply: c.reply || ''
     });
   });
-  const rest = ord.slice(open.length).filter(id => id === 'L' || (cardById_(d, id) && !cardById_(d, id).hidden));
+  const sees = id => { const c = id === 'L' ? null : cardById_(d, id); return id === 'L' || !!(c && !c.hidden); };
+  const rest = ord.slice(open.length).filter(sees);
+  // When this trainee's next card opens. A hidden card keeps its turn but opens nothing, so skip it.
+  let next = null;
+  for (let i = open.length; i < ord.length; i++) {
+    if (sees(ord[i])) { next = rs.projection[i - rs.count] || null; break; }
+  }
   res.viewing = {
     cards: cards,
     remaining: rest.length,
     total: cards.length + rest.length,
-    next: rest.length ? rs.next : null,
+    next: next,
     auto: !!d.reveal.rule.auto,
     started: rs.times[0] || null,
     hasLetter: ord.indexOf('L') >= 0
@@ -378,7 +400,8 @@ function storeUpload_(me, q) {
   const bytes = Utilities.base64Decode(String(q.data || ''));
   if (!bytes.length) fail_('empty');
   if (bytes.length > LIMITS.upload) fail_('too_big');
-  const f = mediaFolder_().createFile(Utilities.newBlob(bytes, mime, kind + '-' + me.id + '-' + now_()));
+  const folder = mediaFolder_(), blob = Utilities.newBlob(bytes, mime, kind + '-' + me.id + '-' + now_());
+  const f = retry_(() => folder.createFile(blob));
   return { file: f, id: f.getId(), mime: mime, kind: kind, size: bytes.length };
 }
 
@@ -489,7 +512,7 @@ function media_(d, me, id) {
 }
 
 function mediaOut_(id, m) {
-  const blob = DriveApp.getFileById(id).getBlob();
+  const blob = retry_(() => DriveApp.getFileById(id).getBlob());
   return { ok: true, id: id, mime: m.mime, data: Utilities.base64Encode(blob.getBytes()) };
 }
 

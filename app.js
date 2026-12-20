@@ -604,8 +604,8 @@ const T = {
       : `<h2>הקלף הבא ייפתח בקרוב</h2>`;
     let h = `<section class="glass waiting" style="margin-top:${after ? 16 : 6}px">
       <div class="mini-card">${miniBack()}</div>
-      ${!opened ? `<p style="margin:0 0 10px;color:var(--ink2);font-weight:600">הכתיבה נסגרה, ו־${V.total} קלפים חתומים מחכים לך</p>` : ''}
-      ${next}<p>${V.remaining === 1 ? 'עוד קלף אחד בדרך אליך' : `עוד ${V.remaining} קלפים בדרך אליך`}</p></section>`;
+      ${!opened ? `<p style="margin:0 0 10px;color:var(--ink2);font-weight:600">הכתיבה נסגרה, ו־${V.total}&nbsp;קלפים חתומים מחכים לך</p>` : ''}
+      ${next}<p>${V.remaining === 1 ? 'עוד קלף אחד בדרך אליך' : `עוד ${V.remaining}&nbsp;קלפים בדרך אליך`}</p></section>`;
     if (!after && opened) {
       const last = V.cards[V.cards.length - 1];
       h += `<h3 class="sec">הקלף האחרון שפתחת</h3>` + miniHTML(last);

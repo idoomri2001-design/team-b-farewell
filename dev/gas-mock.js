@@ -28,6 +28,11 @@ function loadServer(opts = {}) {
   const props = new Map();
   let clock = null;
   let sleeps = 0;
+  let flaky = 0, down = false;                   // Drive failing for the next n lookups, or for now
+  const hiccup = () => {
+    if (down) throw new Error('Service error: Drive');
+    if (flaky > 0) { flaky--; throw new Error('Service error: Drive'); }
+  };
 
   function blob(buf, mime, name) {
     const b = {
@@ -76,8 +81,8 @@ function loadServer(opts = {}) {
     console,
     DriveApp: {
       createFolder: n => mkFolder(n),
-      getFolderById: id => { const f = files.get(id); if (!f || !f.folder) throw new Error('No folder ' + id); return f.api; },
-      getFileById: id => { const f = files.get(id); if (!f || f.folder) throw new Error('No file ' + id); return f.api; }
+      getFolderById: id => { hiccup(); const f = files.get(id); if (!f || !f.folder) throw new Error('No folder ' + id); return f.api; },
+      getFileById: id => { hiccup(); const f = files.get(id); if (!f || f.folder) throw new Error('No file ' + id); return f.api; }
     },
     Utilities: {
       getUuid: () => crypto.randomUUID(),
@@ -118,6 +123,8 @@ function loadServer(opts = {}) {
     data: () => JSON.parse(files.get(props.get('DATA_ID')).buf.toString('utf8')),
     staleReads: n => { files.get(props.get('DATA_ID')).stale = n; },
     sleeps: () => sleeps,
+    flaky: n => { flaky = n; },
+    down: v => { down = !!v; },
     props,
     formatDate
   };
