@@ -1281,11 +1281,13 @@ function copyNow(text) {
 }
 const W = {
   code: '',
+  // On GitHub Pages the address tells where the files live: owner.github.io/repo/folder/…
   gh() {
     const m = location.hostname.match(/^([\w-]+)\.github\.io$/i);
     if (!m) return null;
-    const repo = location.pathname.split('/').filter(Boolean)[0];
-    return { owner: m[1], repo: repo && !/\.html$/.test(repo) ? repo : m[1] + '.github.io' };
+    const segs = location.pathname.split('/').filter(Boolean);
+    if (segs.length && /\.[a-z0-9]+$/i.test(segs[segs.length - 1])) segs.pop();
+    return { owner: m[1], repo: segs.length ? segs[0] : m[1] + '.github.io', dir: segs.slice(1).map(x => x + '/').join('') };
   },
   line: url => `window.TBF_API = '${url}';\n`,
   start() {
@@ -1296,15 +1298,15 @@ const W = {
   },
   render() {
     const url = ls.get('tbf_api_new') || '', ready = !!(url && ls.get('tbf_pw'));
-    const g = this.gh(), edit = g ? `https://github.com/${g.owner}/${g.repo}/edit/main/config.js` : '';
+    const g = this.gh(), edit = g ? `https://github.com/${g.owner}/${g.repo}/edit/main/${g.dir}config.js` : '';
     const k = t => `<span class="k">${t}</span>`;
-    const raw = g ? `https://raw.githubusercontent.com/${g.owner}/${g.repo}/main/server/Code.gs` : 'server/Code.gs';
     main(`<section class="glass" style="margin-top:6px"><h2 style="margin:0 0 6px;font:700 21px/1.3 var(--h)">התקנה, פעם אחת</h2>
       <p class="sub" style="margin:0">ארבעה צעדים, הכול מהטלפון. בסוף יש לך שרת משלך בחשבון הגוגל (הקלפים, התמונות וההקלטות נשמרים ב-Drive שלך), והאתר מחובר אליו.</p></section>
     <section class="glass wz"><span class="n">1</span><div class="b"><b>מעתיקים את קוד השרת</b>
       <p>זה הקוד שמנהל את הקלפים ופותח אותם בזמן.</p>
       <div class="btns"><button class="btn ghost" data-act="wCode">${I.copy}העתקת הקוד</button></div>
-      <p class="note" style="margin:8px 0 0">לא מצליח להעתיק? <a href="${esc(raw)}" target="_blank" rel="noopener">פתיחת הקוד</a>, ״בחירת הכול״ והעתקה.</p></div></section>
+      <p class="note" style="margin:8px 0 0">לא מצליח להעתיק? <button class="link" data-act="wShow" style="padding:0;font-size:13.5px">הצגת הקוד</button>, ואז ״בחירת הכול״ והעתקה.</p>
+      <textarea class="input codebox" id="wCodeBox" readonly hidden dir="ltr" aria-label="קוד השרת"></textarea></div></section>
     <section class="glass wz"><span class="n">2</span><div class="b"><b>יוצרים את השרת ב-Google Apps Script</b>
       <ol>
         <li>פותחים <a href="https://script.google.com/create" target="_blank" rel="noopener">פרויקט חדש</a> בחשבון הגוגל שלך. בטלפון, אם האתר מבקש: ״גרסת מחשב״.</li>
@@ -1334,6 +1336,14 @@ const W = {
       return;
     }
     copyNow(this.code).then(ok => toast(ok ? `הקוד הועתק ✓ (${this.code.split('\n').length} שורות)` : 'לא הצלחתי להעתיק. אפשר לפתוח את הקוד ולהעתיק ידנית.', !ok));
+  },
+  showCode() {
+    const box = $('#wCodeBox');
+    if (!box) return;
+    box.value = this.code || 'הקוד עוד נטען…';
+    box.hidden = false;
+    box.focus();
+    box.setSelectionRange(0, box.value.length);
   },
   copyLine() {
     const url = ls.get('tbf_api_new');
@@ -1475,6 +1485,7 @@ const ACT = {
   aPdfOpen: b => A.pdfFor(b.dataset.id),
   // setup
   wCode: () => W.copyCode(),
+  wShow: () => W.showCode(),
   wCfg: () => W.copyLine(),
   wConnect: b => W.connect(b)
 };
