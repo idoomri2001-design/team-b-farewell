@@ -107,9 +107,9 @@ function save_(d) {
 
 // Once a day, keep a copy of the data as it was before the first change of that day.
 function backup_(f) {
-  const p = props_(), day = localDay_(now_());
-  if (p.getProperty('LAST_BACKUP') === day) return;
   try {
+    const p = props_(), day = localDay_(now_());
+    if (p.getProperty('LAST_BACKUP') === day) return;
     backupFolder_().createFile('backup-' + day + '.json', f.getBlob().getDataAsString('UTF-8'), 'application/json');
     p.setProperty('LAST_BACKUP', day);
   } catch (err) { /* a failed backup must not block the change */ }
