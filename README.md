@@ -13,7 +13,7 @@
    בחשבון GitHub חינמי Pages עובד רק בריפו ציבורי. זה בסדר: אין בקוד סיסמאות או מידע אישי, הכול יושב ב־Drive.
 2. **השרת:** פותחים באתר את `…/#admin`. כל עוד `config.js` ריק, מופיע מסך התקנה עם ארבעה צעדים:
    1. העתקת קוד השרת (כפתור).
-   2. פרויקט חדש ב־[script.google.com](https://script.google.com/create), הדבקה, שמירה, ואז
+   2. פרויקט חדש ב־[script.google.com](https://script.google.com/create), הדבקה במקום מה שכתוב שם, שמירה, ואז
       Deploy ← New deployment ← Web app, עם `Execute as: Me` ו־`Who has access: Anyone`.
       גוגל תבקש הרשאה: Advanced ← Go to … (unsafe) ← Allow. זה הקוד שלך, בחשבון שלך.
    3. הדבקת ה־Web app URL (מסתיים ב־`/exec`) ובחירת סיסמת מנהל.
@@ -58,6 +58,8 @@ NODE_PATH=$(npm root -g) node dev/e2e.js /tmp/shots   # מעבר מלא בדפד
 ```
 
 השרת המקומי מריץ את `server/Code.gs` על תחליפים לשירותים של גוגל (`dev/gas-mock.js`), ויש בו שעון שאפשר להזיז (`/__time`).
+`server/appsscript.json` הוא קובץ ההגדרות של הפרויקט ב־Apps Script (למי שמעלה עם clasp). בהדבקה ידנית אין בו צורך.
+אחרי שינוי ב־`app.js` או ב־`pdf.js` מעלים את המספר ב־`?v=` שב־`index.html`, כדי שהטלפונים יטענו את הגרסה החדשה.
 
 ## רישיונות
 

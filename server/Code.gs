@@ -513,7 +513,10 @@ function admin_(a, q) {
   }
   const d0 = load_();
   if (!d0.admin) return { ok: false, error: 'no_admin' };
-  if (hashPw_(String(q.pw || ''), d0.admin.salt) !== d0.admin.hash) fail_('unauthorized');
+  if (hashPw_(String(q.pw || ''), d0.admin.salt) !== d0.admin.hash) {
+    Utilities.sleep(1000);                       // slows down anyone trying passwords one after another
+    fail_('unauthorized');
+  }
 
   switch (a) {
     case 'adm': return adminView_(d0);

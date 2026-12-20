@@ -124,7 +124,8 @@ async function api(a, body = {}, opt = {}) {
     r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ a }, body)), signal: ac && ac.signal, cache: 'no-store', redirect: 'follow' });
     j = await r.json();
   } catch (e) {
-    throw E(e && e.name === 'AbortError' ? 'timeout' : 'network');
+    // An answer that isn't JSON (Google's own error page) is the server's trouble, not the connection's.
+    throw E(e && e.name === 'AbortError' ? 'timeout' : r && e instanceof SyntaxError ? 'server' : 'network');
   } finally { if (to) clearTimeout(to); }
   if (!j || !j.ok) {
     if (j && j.error === 'server') console.warn('server error:', j.message);
@@ -1307,7 +1308,7 @@ const W = {
     <section class="glass wz"><span class="n">2</span><div class="b"><b>יוצרים את השרת ב-Google Apps Script</b>
       <ol>
         <li>פותחים <a href="https://script.google.com/create" target="_blank" rel="noopener">פרויקט חדש</a> בחשבון הגוגל שלך. בטלפון, אם האתר מבקש: ״גרסת מחשב״.</li>
-        <li>מוחקים את מה שכתוב בעורך, מדביקים את הקוד ולוחצים ${k('Save')}.</li>
+        <li>מדביקים את הקוד במקום מה שכתוב בעורך (אם קשה למחוק, אפשר להדביק גם מתחת, זה לא מפריע), ולוחצים ${k('Save')}.</li>
         <li>לוחצים ${k('Deploy')} ואז ${k('New deployment')}. בגלגל השיניים בוחרים ${k('Web app')}.</li>
         <li>בוחרים ${k('Execute as: Me')} וגם ${k('Who has access: Anyone')}, ולוחצים ${k('Deploy')}.</li>
         <li>גוגל מבקשת הרשאה: ${k('Authorize access')}, בוחרים את החשבון, ${k('Advanced')}, ${k('Go to … (unsafe)')}, ${k('Allow')}. זה בסדר: זה הקוד שלך, והוא רץ רק בחשבון שלך.</li>
