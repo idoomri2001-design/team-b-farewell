@@ -120,14 +120,14 @@ const Pdf = (() => {
 
   function coverPage(x, meta) {
     const g = x.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#222c5e');
-    g.addColorStop(0.6, '#0f1534');
-    g.addColorStop(1, '#0a0e24');
+    g.addColorStop(0, '#1b3c7e');
+    g.addColorStop(0.6, '#0d2048');
+    g.addColorStop(1, '#081633');
     x.fillStyle = g;
     x.fillRect(0, 0, W, H);
     const rg = x.createRadialGradient(W / 2, 520, 40, W / 2, 520, 900);
-    rg.addColorStop(0, 'rgba(132,150,255,.34)');
-    rg.addColorStop(1, 'rgba(132,150,255,0)');
+    rg.addColorStop(0, 'rgba(110,160,255,.32)');
+    rg.addColorStop(1, 'rgba(110,160,255,0)');
     x.fillStyle = rg;
     x.fillRect(0, 0, W, H);
     x.save();
@@ -149,8 +149,22 @@ const Pdf = (() => {
     x.fillStyle = 'rgba(236,199,127,.85)';
     [[104, 104], [W - 104, 104], [104, H - 104], [W - 104, H - 104]].forEach(([a, b]) => star(x, a, b, 13));
 
+    // the two emblems with the motto between them
+    if (meta.emblems) {
+      const [iaf, course] = meta.emblems, eh = 150, ey = 150;
+      x.save();
+      x.shadowColor = 'rgba(0,0,0,.45)'; x.shadowBlur = 22; x.shadowOffsetY = 8;
+      if (iaf) { const ew = eh * iaf.width / iaf.height; x.drawImage(iaf, W - 150 - ew, ey, ew, eh); }
+      if (course) { const ew = eh * course.width / course.height; x.drawImage(course, 150, ey, ew, eh); }
+      x.restore();
+      x.textAlign = 'center';
+      x.fillStyle = '#e4ecfa';
+      fitFont(x, '״הדואג לדורות – מחנך אנשים״', 700, 40, SANS, W - 2 * 150 - 2 * eh - 40);
+      x.fillText('״הדואג לדורות – מחנך אנשים״', W / 2, ey + eh / 2 + 14);
+    }
+
     // the seal
-    const cx = W / 2, cy = 600, r = 150;
+    const cx = W / 2, cy = 610, r = 140;
     x.save();
     x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 40; x.shadowOffsetY = 14;
     const sg = x.createRadialGradient(cx - 50, cy - 60, 10, cx, cy, r);
@@ -342,8 +356,9 @@ const Pdf = (() => {
     const dates = cards.map(c => c.at).filter(Boolean).sort((a, b) => a - b);
     {
       const [c, x] = canvas();
+      const emblem = async src => { try { return await bitmap(await (await fetch(src)).blob()); } catch (e) { return null; } };
       coverPage(x, {
-        title, name,
+        title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')],
         subtitle: `${cards.length === 1 ? 'קלף אחד' : `${cards.length} קלפים`}${letter ? ' ומכתב אחד' : ''}`,
         range: dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : ''
       });

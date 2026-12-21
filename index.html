@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#070a14">
+<meta name="theme-color" content="#06122a">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,14 +25,14 @@
   --h:-apple-system,BlinkMacSystemFont,'SF Pro Display','Heebo',system-ui,sans-serif;
   --r:ui-rounded,'SF Pro Rounded',-apple-system,BlinkMacSystemFont,'Heebo',system-ui,sans-serif;
   --serif:'Frank Ruhl Libre',Georgia,serif;
-  --bg:#070a14;
+  --bg:#06122a;
   --ink:#f5f6fa;
   --ink2:#d6dae4;
   --mute:#a3abbd;
   --faint:#7c8597;
   --line:rgba(255,255,255,.09);
   --hair:rgba(255,255,255,.065);
-  --glass:rgba(24,30,52,.56);
+  --glass:rgba(16,36,76,.56);
   --glass2:rgba(255,255,255,.065);
   --glass3:rgba(255,255,255,.11);
   --gold:#ecc77f;
@@ -58,15 +58,20 @@ a{color:var(--gold)}
 img{max-width:100%}
 
 /* backdrop: night sky with two warm and cool glows, so the glass has something to blur */
-.sky{position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,#0c1124 0%,#080b17 46%,#06080f 100%)}
+.sky{position:fixed;inset:0;z-index:-2;pointer-events:none;overflow:hidden;background:linear-gradient(180deg,#0e2552 0%,#0a1a3c 46%,#06112a 100%)}
 .sky i{position:absolute;border-radius:50%;filter:blur(60px);opacity:.9}
-.sky .b1{width:78vmax;height:56vmax;top:-26vmax;right:-28vmax;background:radial-gradient(closest-side,rgba(66,92,214,.55),rgba(40,58,150,.18) 60%,transparent)}
-.sky .b2{width:70vmax;height:52vmax;bottom:-30vmax;left:-30vmax;background:radial-gradient(closest-side,rgba(214,150,62,.34),rgba(150,96,40,.12) 60%,transparent)}
-.sky .b3{width:46vmax;height:40vmax;top:38%;right:-24vmax;background:radial-gradient(closest-side,rgba(126,74,200,.26),transparent)}
+.sky .b1{width:78vmax;height:56vmax;top:-26vmax;right:-28vmax;background:radial-gradient(closest-side,rgba(64,128,255,.5),rgba(36,82,190,.2) 60%,transparent)}
+.sky .b2{width:70vmax;height:52vmax;bottom:-30vmax;left:-30vmax;background:radial-gradient(closest-side,rgba(52,160,230,.3),rgba(30,96,170,.12) 60%,transparent)}
+.sky .b3{width:46vmax;height:40vmax;top:38%;right:-24vmax;background:radial-gradient(closest-side,rgba(70,110,230,.28),transparent)}
 .sky .stars{position:absolute;inset:0;opacity:.55;background-image:radial-gradient(1px 1px at 12% 18%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 72% 8%,#fff 50%,transparent 51%),radial-gradient(1.4px 1.4px at 86% 26%,#ffe9bf 50%,transparent 51%),radial-gradient(1px 1px at 33% 40%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 58% 62%,#fff 50%,transparent 51%),radial-gradient(1.3px 1.3px at 20% 76%,#cfe0ff 50%,transparent 51%),radial-gradient(1px 1px at 90% 70%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 44% 90%,#fff 50%,transparent 51%),radial-gradient(1.2px 1.2px at 6% 52%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 64% 32%,#fff 50%,transparent 51%)}
 
 .wrap{max-width:560px;margin:0 auto;padding:0 16px}
 .top{padding:calc(18px + env(safe-area-inset-top)) 4px 8px}
+/* the two emblems and the motto, at the top of every page */
+.crest{display:flex;align-items:center;gap:12px;margin:0 0 14px}
+.crest img{height:48px;width:auto;flex:none;filter:drop-shadow(0 6px 12px rgba(0,0,0,.45))}
+.crest span{flex:1;text-align:center;font:700 15.5px/1.3 var(--h);color:#e4ecfa;letter-spacing:.005em;text-wrap:balance;text-shadow:0 2px 10px rgba(0,0,0,.4)}
+@media (max-height:620px){.crest{margin-bottom:6px;gap:8px}.crest img{height:34px}.crest span{font-size:13.5px}}
 .top .eyebrow{font:600 15px/1.3 var(--f);color:var(--mute);margin-bottom:2px;min-height:20px}
 .top h1{margin:0;font:800 34px/1.12 var(--h);letter-spacing:-.025em;background:linear-gradient(95deg,#ffffff 10%,#f6e2b4 70%,#e8c27a);-webkit-background-clip:text;background-clip:text;color:transparent}
 .top .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -106,7 +111,7 @@ main{animation:in .35s ease both}
 .av.l{width:58px;height:58px;font-size:22px}
 
 /* tab bar: floating glass */
-.tabbar{position:fixed;left:50%;bottom:calc(12px + var(--safe-b));transform:translateX(-50%);z-index:40;display:flex;gap:2px;padding:5px;border-radius:32px;background:rgba(30,36,60,.58);-webkit-backdrop-filter:saturate(190%) blur(26px);backdrop-filter:saturate(190%) blur(26px);border:1px solid rgba(255,255,255,.13);box-shadow:0 14px 34px -8px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
+.tabbar{position:fixed;left:50%;bottom:calc(12px + var(--safe-b));transform:translateX(-50%);z-index:40;display:flex;gap:2px;padding:5px;border-radius:32px;background:rgba(18,40,84,.58);-webkit-backdrop-filter:saturate(190%) blur(26px);backdrop-filter:saturate(190%) blur(26px);border:1px solid rgba(255,255,255,.13);box-shadow:0 14px 34px -8px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.12)}
 .tabbar[hidden]{display:none}
 .tabbar button{position:relative;border:0;background:none;color:var(--mute);min-width:82px;padding:7px 12px 6px;border-radius:26px;display:flex;flex-direction:column;align-items:center;gap:2px;font:600 11px/1.1 var(--f);transition:color .2s,background .25s}
 .tabbar button svg{width:25px;height:25px}
@@ -196,7 +201,7 @@ main{animation:in .35s ease both}
 .stage .kicker small{display:block;font:500 15px var(--f);color:var(--mute);margin-top:4px}
 .stage .hint{font:600 14px var(--f);color:var(--gold);opacity:.9;animation:breathe 2.4s ease-in-out infinite}
 @keyframes breathe{50%{opacity:.45}}
-.flip{width:min(70vw,290px);width:max(176px,min(70vw,290px,calc((100svh - 292px - var(--safe-t,0px) - var(--safe-b,0px)) / 1.44)));aspect-ratio:5/7.2;perspective:1500px;background:none;border:0;padding:0;filter:drop-shadow(0 26px 34px rgba(0,0,0,.55)) drop-shadow(0 0 34px rgba(236,199,127,.18));animation:bob 5.5s ease-in-out infinite}
+.flip{width:min(70vw,290px);width:max(150px,min(70vw,290px,calc((100svh - 356px - var(--safe-t,0px) - var(--safe-b,0px)) / 1.44)));aspect-ratio:5/7.2;perspective:1500px;background:none;border:0;padding:0;filter:drop-shadow(0 26px 34px rgba(0,0,0,.55)) drop-shadow(0 0 34px rgba(236,199,127,.18));animation:bob 5.5s ease-in-out infinite}
 .flip.open{animation:none}
 @keyframes bob{50%{transform:translateY(-8px) rotate(-.6deg)}}
 .flip-in{position:relative;width:100%;height:100%;transform-style:preserve-3d;-webkit-transform-style:preserve-3d;transition:transform 1.05s cubic-bezier(.3,1.2,.4,1)}
@@ -269,7 +274,7 @@ main{animation:in .35s ease both}
 /* sheet */
 .scrim{position:fixed;inset:0;z-index:60;background:rgba(2,4,12,.5);opacity:0;transition:opacity .3s;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 .scrim.on{opacity:1}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:61;max-width:600px;margin:0 auto;max-height:calc(100dvh - 24px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain;background:rgba(18,23,42,.94);-webkit-backdrop-filter:saturate(170%) blur(34px);backdrop-filter:saturate(170%) blur(34px);border:1px solid rgba(255,255,255,.1);border-bottom:0;border-radius:28px 28px 0 0;box-shadow:0 -20px 60px rgba(0,0,0,.55);transform:translateY(105%);transition:transform .42s cubic-bezier(.2,.9,.25,1);padding:6px 16px calc(24px + var(--safe-b))}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:61;max-width:600px;margin:0 auto;max-height:calc(100dvh - 24px - env(safe-area-inset-top));overflow-y:auto;overscroll-behavior:contain;background:rgba(12,30,66,.95);-webkit-backdrop-filter:saturate(170%) blur(34px);backdrop-filter:saturate(170%) blur(34px);border:1px solid rgba(255,255,255,.1);border-bottom:0;border-radius:28px 28px 0 0;box-shadow:0 -20px 60px rgba(0,0,0,.55);transform:translateY(105%);transition:transform .42s cubic-bezier(.2,.9,.25,1);padding:6px 16px calc(24px + var(--safe-b))}
 .sheet.on{transform:none}
 .sheet.full{height:calc(100dvh - 24px - env(safe-area-inset-top))}
 .grab{width:38px;height:5px;border-radius:3px;background:rgba(255,255,255,.28);margin:4px auto 6px}
@@ -387,7 +392,7 @@ a.btn{text-decoration:none}
 .kv b{font-weight:650;text-align:left}
 
 /* toast, banner, lightbox */
-#toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;z-index:100;transform:translate(-50%,-160%);max-width:calc(100% - 32px);padding:11px 18px;border-radius:22px;background:rgba(32,38,62,.92);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 30px rgba(0,0,0,.45);font:600 15px/1.35 var(--f);text-align:center;opacity:0;transition:transform .4s cubic-bezier(.2,.9,.25,1),opacity .3s}
+#toast{position:fixed;top:calc(10px + env(safe-area-inset-top));left:50%;z-index:100;transform:translate(-50%,-160%);max-width:calc(100% - 32px);padding:11px 18px;border-radius:22px;background:rgba(20,42,88,.94);-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.12);box-shadow:0 12px 30px rgba(0,0,0,.45);font:600 15px/1.35 var(--f);text-align:center;opacity:0;transition:transform .4s cubic-bezier(.2,.9,.25,1),opacity .3s}
 #toast.on{transform:translate(-50%,0);opacity:1}
 #toast.bad{color:#ffb3ad}
 .banner{margin:10px 0 0;padding:10px 14px;border-radius:14px;background:rgba(255,159,10,.12);border:1px solid rgba(255,159,10,.25);color:#ffd59a;font-size:14px}
@@ -411,7 +416,7 @@ a.btn{text-decoration:none}
 <body class="notabs">
 <div class="sky" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><div class="stars"></div></div>
 <div class="wrap">
-  <header class="top" id="top"><div class="eyebrow" id="eyebrow"></div><h1 id="title">צוות ב׳ נפרדים</h1><div class="chips" id="chips"></div></header>
+  <header class="top" id="top"><div class="crest"><img src="icons/emblem-iaf.png" alt="סמל חיל האוויר"><span>״הדואג לדורות – מחנך אנשים״</span><img src="icons/emblem-course.png" alt="סמל הקורס"></div><div class="eyebrow" id="eyebrow"></div><h1 id="title">צוות ב׳ נפרדים</h1><div class="chips" id="chips"></div></header>
   <div id="banner"></div>
   <main id="app"><div class="loading"><div class="spinner"></div></div></main>
 </div>
