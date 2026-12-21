@@ -668,6 +668,7 @@ const T = {
     if (!tabs.some(t => t[0] === this.tab)) this.tab = tabs.length ? tabs[0][0] : null;
     const badges = {};
     if (d.viewing) { const n = d.viewing.cards.filter(c => !c.opened).length; if (n) badges.today = n; }
+    if (d.phase === 'writing' && d.me.role === 'trainee' && !(d.letter && d.letter.text)) badges.letter = '!';
     setTabs(tabs, this.tab, badges);
     stopPlayers($('#app'));
     if (d.phase === 'setup') return main(this.vSetup());
@@ -702,6 +703,9 @@ const T = {
     const head = done === total && total ? 'כתבת לכולם! 💛' : done ? `כתבת ל־${done} מתוך ${total}` : 'אפשר להתחיל לכתוב';
     let h = `<section class="glass hero"><div class="ring" style="--p:${total ? done / total : 0}"><div><b>${done}</b><small>מתוך ${total}</small></div></div>
       <div><h2>${head}</h2><p class="sub">כל קלף נחתם ונפתח אצל החבר ביום אחר. אפשר לחזור ולערוך עד שהכתיבה נסגרת.</p></div></section>`;
+    if (d.me.role === 'trainee' && !(d.letter && d.letter.text)) {
+      h += `<button class="must" data-act="tab" data-tab="letter"><span class="em">✉️</span><span><b>עוד לא כתבת מכתב לעצמך</b><small>חובה לכל חניך. הוא נפתח רק לך, כקלף האחרון.</small></span><span class="chev">‹</span></button>`;
+    }
     if (d.me.role === 'trainee') {
       h += `<div class="pill"><span class="em">💌</span><span>${d.sealed ? (d.sealed === 1 ? 'קלף אחד כבר מחכה לך, חתום' : `${d.sealed} קלפים כבר מחכים לך, חתומים`) : 'הקלפים שיכתבו לך יחכו כאן חתומים'}</span></div>`;
     }
@@ -729,7 +733,7 @@ const T = {
     const d = this.d, L = d.letter || { text: '' };
     const dr = ls.json('tbf_draft_L_' + d.me.id);
     const text = dr && dr.at > (L.updated || 0) && dr.text !== L.text ? dr.text : L.text;
-    return `<section class="glass"><h2 style="margin:0 0 6px;font:700 20px/1.3 var(--h)">מכתב לעצמי</h2>
+    return `<section class="glass"><h2 style="margin:0 0 6px;font:700 20px/1.3 var(--h)">מכתב לעצמי ${L.text ? '<span class="ab gr">נכתב ✓</span>' : '<span class="ab rd">חובה</span>'}</h2>
       <p class="sub" style="margin:0">מה תרצה לזכור מהתקופה הזו? מה תרצה להגיד לעצמך? המכתב ננעל כשהכתיבה נסגרת, ונפתח רק לך, כקלף האחרון.</p></section>
       <div class="paper composer" style="margin-top:14px"><div class="to"><small>מכתב</small>לעצמי</div>
       <textarea id="ltext" class="auto" maxlength="8000" placeholder="היי, זה אני מהקורס…">${esc(text)}</textarea>
@@ -1254,6 +1258,15 @@ const A = {
       <div class="tile"><b>${d.cards.length}</b><span>קלפים</span></div>
       <div class="tile"><b>${active}<small style="font-size:14px;color:var(--mute)">/${writers.length}</small></b><span>כותבים</span></div>
       <div class="tile"><b>${letters}<small style="font-size:14px;color:var(--mute)">/${tr.length}</small></b><span>מכתבים לעצמם</span></div></div>`;
+    if (d.phase === 'writing') {
+      const noL = tr.filter(p => !d.letters[p.id]);
+      if (noL.length) {
+        const canR = (d.caps || []).includes('remind') && d.push;
+        h += `<h3 class="sec">מכתב לעצמי <small>${tr.length - noL.length}/${tr.length} כתבו</small></h3><section class="glass">
+          <div class="miss" style="margin-top:0"><b>עוד לא כתבו:</b> ${noL.map(p => esc(p.name)).join(', ')}</div>
+          ${canR ? `<div class="btns"><button class="btn ghost" data-act="aRemindLetter">🔔 תזכורת רק להם</button></div>` : `<p class="note" style="margin-bottom:0">תזכורת אישית רק להם תהיה זמינה אחרי עדכון הסקריפט.</p>`}</section>`;
+      }
+    }
     h += this.vPush();
 
     h += `<h3 class="sec">חניכים <small>כתב · קיבל</small></h3><div class="list">`;
@@ -1377,29 +1390,49 @@ const A = {
 
   vSched() {
     const d = this.d, R = d.reveal, rule = R.rule, viewing = d.phase === 'viewing';
-    const desc = !rule.auto ? 'פתיחה ידנית בלבד' : !rule.days.length ? 'לא נבחרו ימים' : `${rule.days.length === 7 ? 'כל יום' : 'בימים ' + rule.days.map(x => DAYS[x]).join(' ')} ב־${rule.time}`;
+    const can = (d.caps || []).includes('end'), endMode = rule.mode === 'end';
+    const mode = this.schedMode || (endMode ? 'end' : 'daily');
+    const pad = n => String(n).padStart(2, '0');
+    const dval = ms => { const x = new Date(ms); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+    const tval = ms => { const x = new Date(ms); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
+    const endAt = rule.end || (() => { const x = new Date(serverNow() + 7 * 864e5); x.setHours(20, 0, 0, 0); return +x; })();
+    const desc = endMode ? `עד ${dateShort(rule.end)} ב־${hhmm(rule.end)}, בין ${rule.from} ל־${rule.to}`
+      : !rule.auto ? 'פתיחה ידנית בלבד' : !rule.days.length ? 'לא נבחרו ימים' : `${rule.days.length === 7 ? 'כל יום' : 'בימים ' + rule.days.map(x => DAYS[x]).join(' ')} ב־${rule.time}`;
     const last = R.projection && R.projection.length ? R.projection[R.projection.length - 1] : null;
     let status;
     if (!viewing) status = `התזמון יתחיל לפעול כשתסגרו את הכתיבה. כרגע: ${desc}.`;
     else if (R.N && R.count >= R.N) status = 'כל הקלפים נפתחו 🎉';
-    else if (R.next) status = `הקלף הבא ${when(R.next)}${last && last !== R.next ? `. האחרון צפוי ${when(last)}` : ''}.`;
+    else if (R.next) status = `הקלף הבא ${when(R.next)}${last && last !== R.next ? `. האחרון ${when(last)}` : ''}.`;
     else status = 'הפתיחה האוטומטית מושהית. אפשר לפתוח ידנית.';
-    let h = `<section class="glass"><b style="font:700 19px var(--h)">${viewing ? `נפתחו ${R.count} מתוך ${R.N}` : 'תזמון הפתיחה'}</b>
+    let h = `<section class="glass"><b style="font:700 19px var(--h)">${viewing ? `נפתחו ${R.count} מתוך ${R.N} סבבים` : 'תזמון הפתיחה'}</b>
       <p class="sub" style="margin:4px 0 0">${esc(status)}</p>
       ${viewing && R.next && R.next - serverNow() < 864e5 ? `<div class="count" style="font-size:30px" data-cd="${R.next}">${countdown(R.next - serverNow())}</div>` : ''}
       ${viewing && R.N ? `<div class="bar2"><i style="width:${(R.count / R.N) * 100}%"></i></div>` : ''}</section>`;
     h += `<section class="glass" style="margin-top:12px">
-      <div class="row"><div class="grow"><b>פתיחה אוטומטית</b><div class="sub">כל פעם נפתח לכל חניך הקלף הבא שלו</div></div><input type="checkbox" class="sw" id="sAuto" ${rule.auto ? 'checked' : ''} aria-label="פתיחה אוטומטית"></div>
+      <div class="field" style="margin-top:0"><span>איך נפתחים הקלפים</span><div class="seg" id="sMode"><button data-m="daily" class="${mode === 'daily' ? 'on' : ''}" data-act="aSchedMode">כל יום בשעה קבועה</button><button data-m="end" class="${mode === 'end' ? 'on' : ''}" data-act="aSchedMode">עד תאריך סיום</button></div></div>`;
+    if (mode === 'end') {
+      h += can ? `<p class="sub" style="margin:10px 0 0">הקלפים מתפזרים באופן שווה על שעות היום, מסגירת הכתיבה ועד הסיום. המכתב לעצמי נפתח לכולם יחד, ברגע הסיום.</p>
+        <div class="row2"><label class="field"><span>תאריך הסיום</span><input class="input" type="date" id="sEndD" value="${dval(endAt)}" style="direction:ltr;text-align:right"></label>
+        <label class="field"><span>שעת הסיום</span><input class="input" type="time" id="sEndT" value="${tval(endAt)}" style="direction:ltr;text-align:right"></label></div>
+        <div class="row2"><label class="field"><span>פותחים משעה</span><input class="input" type="time" id="sFrom" value="${esc(rule.from || '08:00')}" style="direction:ltr;text-align:right"></label>
+        <label class="field"><span>עד שעה</span><input class="input" type="time" id="sTo" value="${esc(rule.to || '22:00')}" style="direction:ltr;text-align:right"></label></div>
+        <div class="btns"><button class="btn" data-act="aRuleEnd">שמירת התזמון</button></div>`
+        : `<p class="sub" style="margin:10px 0 0">הקלפים יתפזרו על שעות היום עד תאריך שתבחר, והמכתב לעצמי ייפתח לכולם ברגע הסיום.</p>
+        <p class="err" style="margin:8px 0 0">זמין אחרי עדכון הסקריפט.</p>`;
+    } else {
+      h += `<div class="row" style="margin-top:12px"><div class="grow"><b>פתיחה אוטומטית</b><div class="sub">כל פעם נפתח לכל חניך הקלף הבא שלו</div></div><input type="checkbox" class="sw" id="sAuto" ${rule.auto && !endMode ? 'checked' : ''} aria-label="פתיחה אוטומטית"></div>
       <label class="field"><span>שעה</span><input class="input" type="time" id="sTime" value="${esc(rule.time)}" style="direction:ltr;text-align:right"></label>
       <div class="field"><span>ימים</span><div class="days" id="sDays">${DAYS.map((l, i) => `<button data-d="${i}" class="${rule.days.includes(i) ? 'on' : ''}" aria-pressed="${rule.days.includes(i)}">${l}</button>`).join('')}</div></div>
-      <div class="btns"><button class="btn" data-act="aRule">שמירת התזמון</button></div></section>`;
+      <div class="btns"><button class="btn" data-act="aRule">שמירת התזמון</button></div>`;
+    }
+    h += `</section>`;
     if (viewing && R.count < R.N) {
-      h += `<section class="glass" style="margin-top:12px"><b>פתיחה ידנית</b><p class="sub" style="margin:4px 0 0">פותח עכשיו לכל החניכים את הקלף הבא, בלי לחכות לשעה הקבועה. התזמון ממשיך כרגיל אחרי זה.</p>
+      h += `<section class="glass" style="margin-top:12px"><b>פתיחה ידנית</b><p class="sub" style="margin:4px 0 0">פותח עכשיו לכל החניכים את הקלף הבא, בלי לחכות למועד הבא. התזמון ממשיך כרגיל אחרי זה.</p>
         <div class="btns"><button class="btn ghost" data-act="aOpenNow">פתיחת קלף עכשיו לכולם</button></div></section>`;
     }
     const rows = [];
     (R.times || []).forEach((t, i) => rows.push(`<div class="kv"><span>סבב ${i + 1}</span><b>${esc(dateShort(t))} · ${esc(hhmm(t))}</b></div>`));
-    (R.projection || []).forEach((t, i) => rows.push(`<div class="kv" style="opacity:.6"><span>סבב ${R.count + i + 1} (מתוכנן)</span><b>${esc(dateShort(t))} · ${esc(hhmm(t))}</b></div>`));
+    (R.projection || []).forEach((t, i) => rows.push(`<div class="kv" style="opacity:.6"><span>סבב ${R.count + i + 1} (מתוכנן)${R.count + i + 1 === R.N && endMode ? ' · המכתב' : ''}</span><b>${esc(dateShort(t))} · ${esc(hhmm(t))}</b></div>`));
     if (rows.length) h += `<h3 class="sec">סבבים</h3><section class="glass" style="padding-top:6px;padding-bottom:6px">${rows.join('')}</section>`;
     return h;
   },
@@ -1409,7 +1442,7 @@ const A = {
     const d = this.d;
     const rule = d.reveal.rule;
     const msg = p === 'writing' ? (d.phase === 'viewing' ? 'לחזור לשלב הכתיבה? הערבוב יתבטל ואפשר יהיה לכתוב שוב.' : 'לפתוח את הכתיבה? כל מי שיש לו קישור יוכל לכתוב ולערוך.')
-      : p === 'viewing' ? `לסגור את הכתיבה ולהתחיל את הפתיחה?\nאחרי זה אי אפשר לכתוב או לערוך. הקלפים יתערבבו, ${rule.auto && rule.days.length ? `והראשון ייפתח לפי התזמון (${rule.time})` : 'והפתיחה תהיה ידנית'}.`
+      : p === 'viewing' ? `${(() => { const noL = this.trainees().filter(x => !d.letters[x.id]); return noL.length ? `⚠️ עוד לא כתבו מכתב לעצמם (${noL.length}): ${noL.map(x => x.name).join(', ')}.\nאחרי הסגירה כבר לא יוכלו לכתוב.\n\n` : ''; })()}לסגור את הכתיבה ולהתחיל את הפתיחה?\nאחרי זה אי אפשר לכתוב או לערוך. הקלפים יתערבבו, ${rule.mode === 'end' ? `ויתפזרו עד ${dateShort(rule.end)} ב־${hhmm(rule.end)}` : rule.auto && rule.days.length ? `והראשון ייפתח לפי התזמון (${rule.time})` : 'והפתיחה תהיה ידנית'}.`
         : 'לחזור לשלב ההכנה? הכתיבה תיסגר עד שתפתחו אותה שוב.';
     if (!confirm(msg)) return;
     await this.act('adm.phase', { phase: p }, p === 'viewing' ? 'הכתיבה נסגרה. ימי הפתיחה התחילו ✓' : 'עודכן ✓');
@@ -1707,11 +1740,26 @@ const ACT = {
     if (hide && !confirm('להסתיר את הקלף הזה? הוא לא ייפתח לחניך.')) return;
     await A.act('adm.hide', { id: b.dataset.id, hidden: hide }, hide ? 'הקלף הוסתר' : 'הקלף הוחזר');
   },
+  aRemindLetter: async () => {
+    const ids = A.trainees().filter(p => !A.d.letters[p.id]).map(p => p.id);
+    if (!ids.length) return;
+    try { const r = await api('adm.push', { pw: A.pw, ids, title: APP_NAME, body: 'עוד לא כתבת מכתב לעצמך ✉️ זה חובה, וזה ייפתח רק לך, כקלף האחרון.' }); A.adopt(r); toast(`התזכורת נשלחה ל-${r.sent} ✓`); A.render(); }
+    catch (e) { toast(errMsg(e), true); }
+  },
+  aSchedMode: b => { A.schedMode = b.dataset.m; A.render(); },
+  aRuleEnd: async () => {
+    const dd = $('#sEndD').value, tt = $('#sEndT').value || '20:00', from = $('#sFrom').value, to = $('#sTo').value;
+    if (!dd) return toast('צריך לבחור תאריך סיום', true);
+    const end = new Date(`${dd}T${tt}`).getTime();
+    if (!(end > serverNow())) return toast('תאריך הסיום עבר', true);
+    if (!from || !to || from >= to) return toast('שעות הפתיחה לא תקינות', true);
+    if (await A.act('adm.rule', { mode: 'end', end, from, to }, 'התזמון נשמר ✓')) A.schedMode = null;
+  },
   aRule: async () => {
     const days = $$('#sDays button.on').map(x => +x.dataset.d);
     const auto = $('#sAuto').checked, time = $('#sTime').value || '20:00';
     if (auto && !days.length) return toast('צריך לבחור לפחות יום אחד', true);
-    await A.act('adm.rule', { auto, time, days }, 'התזמון נשמר ✓');
+    if (await A.act('adm.rule', { mode: 'daily', auto, time, days }, 'התזמון נשמר ✓')) A.schedMode = null;
   },
   aPw: async () => {
     const next = $('#sPw').value;
@@ -1728,7 +1776,7 @@ const ACT = {
 
 document.addEventListener('click', e => {
   const seg = e.target.closest('.seg button, .days button, .tsel button');
-  if (seg) {
+  if (seg && !seg.dataset.act) {
     if (seg.closest('.seg')) $$('button', seg.parentNode).forEach(x => x.classList.toggle('on', x === seg));
     else { seg.classList.toggle('on'); seg.setAttribute('aria-pressed', seg.classList.contains('on')); }
     return;

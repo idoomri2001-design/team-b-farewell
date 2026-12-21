@@ -22,6 +22,8 @@ function formatDate(date, tz, pattern) {
     .replace('HH', parts.hour).replace('mm', parts.minute).replace('u', String(u)).replace('Z', Z);
 }
 
+const TEST_SEED = ["רותם", "נדב", "שקד", "עמית", "יואב", "אלון", "הראל", "גלעד", "טליה", "עידן", "עומר", "אסף", "דורון", "ליאור", "יונתן כהן", "מתן לוי"];
+
 function loadServer(opts = {}) {
   const files = new Map();
   let seq = 0;
@@ -120,7 +122,9 @@ function loadServer(opts = {}) {
     }
   };
   vm.createContext(ctx);
-  const code = fs.readFileSync(opts.code || path.join(__dirname, '..', 'server', 'Code.gs'), 'utf8');
+  // The real code starts with no names; tests start with 16 made-up trainees, as the course once did.
+  const code = fs.readFileSync(opts.code || path.join(__dirname, '..', 'server', 'Code.gs'), 'utf8')
+    .replace('const SEED = [];', 'const SEED = ' + JSON.stringify(opts.seed || TEST_SEED) + ';');
   vm.runInContext(code, ctx, { filename: 'Code.gs' });
   ctx.now_ = () => (clock == null ? Date.now() : clock);
 

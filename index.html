@@ -430,6 +430,16 @@ button:active:not(:disabled),.item:active,.person:active:not(:disabled){transfor
 .btn.busy,.mini-btn.busy,.tbtn.busy{color:transparent!important}
 .btn.busy::after,.mini-btn.busy::after,.tbtn.busy::after{content:'';position:absolute;inset:0;margin:auto;width:20px;height:20px;border-radius:50%;border:2.5px solid rgba(11,29,61,.25);border-top-color:#0b1d3d;animation:spin .8s linear infinite}
 .btn.ghost.busy::after,.mini-btn.busy::after,.tbtn.busy::after{border-color:rgba(255,255,255,.25);border-top-color:#fff}
+.glass .ab{font:650 12.5px/1.5 var(--f);vertical-align:3px}
+.glass .ab.gr{color:#7ce6a2;background:rgba(48,209,88,.16)}
+.glass .ab.rd{color:#ff9a90;background:rgba(255,90,79,.18)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.must{width:100%;display:flex;align-items:center;gap:12px;margin-top:12px;padding:13px 16px;border-radius:18px;background:linear-gradient(135deg,rgba(255,90,79,.16),rgba(255,90,79,.06));border:1px solid rgba(255,90,79,.4);color:var(--ink);text-align:right;font:inherit}
+.must .em{font-size:22px}
+.must span:nth-child(2){flex:1;display:flex;flex-direction:column;gap:2px}
+.must b{font:650 16px/1.3 var(--f)}
+.must small{font-size:13.5px;color:var(--mute)}
+.must .chev{color:var(--mute)}
 </style>
 </head>
 <body class="notabs">
@@ -444,7 +454,7 @@ button:active:not(:disabled),.item:active,.person:active:not(:disabled){transfor
 <input type="file" id="pickAudio" accept="audio/*" hidden>
 <!-- config.js changes once, at setup: always load it fresh so a cached empty copy never hides the server -->
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
-<script src="pdf.js?v=11"></script>
-<script src="app.js?v=11"></script>
+<script src="pdf.js?v=12"></script>
+<script src="app.js?v=12"></script>
 </body>
 </html>

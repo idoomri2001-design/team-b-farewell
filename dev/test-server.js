@@ -685,6 +685,109 @@ test('teams: deleting a test team removes everything in it and nothing else', ()
   err(M.call({ a: 'adm.team.del', pw: PW, team: 'b', confirm: 'צוות ב׳' }), 'last_team');
 });
 
+test('end date: cards spread over daytime hours until the end; the letter opens last for everyone', () => {
+  const M = loadServer();
+  M.setNow(il(2026, 12, 21, 10, 0));                       // Monday 10:00
+  M.ctx.setupNotifications();
+  ok(M.call({ a: 'adm.claim', pw: PW }));
+  const P = n => M.data().people.find(p => p.name === n);
+  ok(M.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  // נדב gets 6 cards, שקד 2; both write a letter; עמית writes none and gets one card
+  ['רותם', 'שקד', 'עמית', 'יואב', 'אלון', 'הראל'].forEach(n => ok(M.call({ a: 'save', t: P(n).token, to: P('נדב').id, text: 'ל' + n })));
+  ['רותם', 'נדב'].forEach(n => ok(M.call({ a: 'save', t: P(n).token, to: P('שקד').id, text: 'x' })));
+  ok(M.call({ a: 'save', t: P('נדב').token, to: P('עמית').id, text: 'x' }));
+  ok(M.call({ a: 'letter', t: P('נדב').token, text: 'לי' }));
+  ok(M.call({ a: 'letter', t: P('שקד').token, text: 'לי' }));
+  // the end: Thursday 24.12 at 20:00, opening only between 09:00 and 21:00
+  const end = il(2026, 12, 24, 20, 0);
+  err(M.call({ a: 'adm.rule', pw: PW, mode: 'end', end, from: '21:00', to: '09:00' }), 'bad_time');
+  let A2 = ok(M.call({ a: 'adm.rule', pw: PW, mode: 'end', end, from: '09:00', to: '21:00' }));
+  assert.ok(A2.caps.includes('end'));
+  assert.equal(A2.reveal.rule.mode, 'end');
+  assert.equal(A2.reveal.rule.time, '20:00');                  // the daily settings are kept
+  M.setNow(il(2026, 12, 21, 12, 0));
+  A2 = ok(M.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  assert.equal(A2.reveal.N, 7);                                 // 6 cards + the letter
+  const o = A2.order;
+  assert.deepEqual(o[P('נדב').id].slice(6), ['L']);
+  assert.equal(o[P('שקד').id].length, 7);
+  assert.equal(o[P('שקד').id][6], 'L');
+  assert.equal(o[P('שקד').id].filter(x => x !== '-' && x !== 'L').length, 2);
+  assert.equal(o[P('שקד').id][0] !== '-', true);              // the first round brings something
+  assert.equal(o[P('עמית').id].filter(x => x !== '-').length, 1);
+  assert.equal(A2.reveal.per[P('שקד').id].total, 3);
+  // 7 moments, all in daytime, evenly spread, the last at the end
+  const pr = A2.reveal.projection;
+  assert.equal(pr.length, 7);
+  assert.equal(pr[6], end);
+  pr.forEach(x => { const h = (new Date(x).getUTCHours() + 2) % 24; assert.ok(h >= 9 && h <= 21, 'daytime ' + h); });
+  for (let i = 1; i < 7; i++) assert.ok(pr[i] > pr[i - 1]);
+  // שקד: the countdown skips her empty rounds
+  const s0 = ok(M.call({ a: 'me', t: P('שקד').token })).viewing;
+  assert.equal(s0.total, 3);
+  assert.equal(s0.next, pr[0]);
+  M.setNow(pr[0]);
+  const s1 = ok(M.call({ a: 'me', t: P('שקד').token })).viewing;
+  assert.equal(s1.cards.length, 1);
+  const nextReal = o[P('שקד').id].findIndex((x, i) => i > 0 && x !== '-');
+  assert.equal(s1.next, pr[nextReal]);
+  // nothing at night: between rounds no card opens
+  M.setNow(pr[5] + 60000);
+  const n5 = ok(M.call({ a: 'me', t: P('נדב').token })).viewing;
+  assert.equal(n5.cards.length, 6);
+  assert.ok(!n5.cards.some(c => c.id === 'L'));
+  // the end: the letter for both of them
+  M.setNow(end);
+  assert.equal(ok(M.call({ a: 'me', t: P('נדב').token })).viewing.cards.slice(-1)[0].id, 'L');
+  const sd = ok(M.call({ a: 'me', t: P('שקד').token })).viewing;
+  assert.equal(sd.cards.length, 3);
+  assert.equal(sd.cards[2].id, 'L');
+  assert.equal(sd.remaining, 0);
+  // notifications only for those who got something on a round
+  M.fetched.length = 0;
+  M.ctx.pushTick();
+  ok(M.call({ a: 'push.sub', t: P('עמית').token, sub: { endpoint: 'https://web.push.apple.com/Qamit' } }));
+});
+
+test('end date: moving the end re-spreads only what has not opened; an end in the past opens the rest', () => {
+  const M = loadServer();
+  M.setNow(il(2026, 12, 21, 10, 0));
+  ok(M.call({ a: 'adm.claim', pw: PW }));
+  const P = n => M.data().people.find(p => p.name === n);
+  ok(M.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  ['רותם', 'שקד', 'עמית', 'יואב'].forEach(n => ok(M.call({ a: 'save', t: P(n).token, to: P('נדב').id, text: n })));
+  ok(M.call({ a: 'adm.rule', pw: PW, mode: 'end', end: il(2026, 12, 31, 20, 0), from: '08:00', to: '22:00' }));
+  ok(M.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  ok(M.call({ a: 'adm.open', pw: PW }));                      // one now, by hand
+  let A2 = ok(M.call({ a: 'adm', pw: PW }));
+  assert.equal(A2.reveal.count, 1);
+  assert.equal(A2.reveal.projection.length, 3);
+  A2 = ok(M.call({ a: 'adm.rule', pw: PW, mode: 'end', end: il(2026, 12, 22, 22, 0), from: '08:00', to: '22:00' }));
+  assert.equal(A2.reveal.count, 1);
+  assert.equal(A2.reveal.projection.length, 3);
+  assert.equal(A2.reveal.projection[2], il(2026, 12, 22, 22, 0));
+  A2 = ok(M.call({ a: 'adm.rule', pw: PW, mode: 'end', end: il(2026, 12, 20, 22, 0), from: '08:00', to: '22:00' }));
+  M.setNow(il(2026, 12, 21, 10, 1));
+  assert.equal(ok(M.call({ a: 'adm', pw: PW })).reveal.count, 4);
+  // back to a daily hour keeps working
+  A2 = ok(M.call({ a: 'adm.rule', pw: PW, auto: true, time: '20:00', days: [0, 1, 2, 3, 4, 5, 6] }));
+  assert.equal(A2.reveal.rule.mode, 'daily');
+  assert.equal(A2.reveal.rule.from, '08:00');
+});
+
+test('a reminder goes only to the people chosen', () => {
+  const M = loadServer();
+  M.setNow(T0);
+  M.ctx.setupNotifications();
+  ok(M.call({ a: 'adm.claim', pw: PW }));
+  const P = n => M.data().people.find(p => p.name === n);
+  ['רותם', 'נדב', 'שקד'].forEach((n, i) => ok(M.call({ a: 'push.sub', t: P(n).token, sub: { endpoint: 'https://web.push.apple.com/R' + i } })));
+  M.fetched.length = 0;
+  const v = ok(M.call({ a: 'adm.push', pw: PW, body: 'מכתב לעצמך 🙏', ids: [P('נדב').id, P('שקד').id] }));
+  assert.equal(v.sent, 2);
+  assert.deepEqual(M.fetched.map(x => x.url).sort(), ['https://web.push.apple.com/R1', 'https://web.push.apple.com/R2']);
+});
+
 test('a busy lock answers "busy" rather than crashing', () => {
   const S4 = loadServer({ lockBusy: true });
   err(S4.call({ a: 'adm.claim', pw: PW }), 'busy');

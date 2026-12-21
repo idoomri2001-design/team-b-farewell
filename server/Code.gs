@@ -14,7 +14,7 @@ const APP = 'team-b-farewell';
 const TZ = 'Asia/Jerusalem';
 const DEFAULT_TITLE = 'צוות ב׳ נפרדים';
 const STAFF_TITLE = 'נפרדים';
-const SEED = ['רותם', 'נדב', 'שקד', 'עמית', 'יואב', 'אלון', 'הראל', 'גלעד', 'טליה', 'עידן', 'עומר', 'אסף', 'דורון', 'ליאור', 'יונתן כהן', 'מתן לוי'];
+const SEED = [];                                 // the names live in the data file, not in the code
 const LIMITS = { text: 8000, letter: 8000, reply: 400, photos: 3, upload: 10 * 1024 * 1024, name: 40, title: 60 };
 const PHASES = ['setup', 'writing', 'viewing'];
 
@@ -306,6 +306,34 @@ function moments_(rule, a, b, max) {
   return res;
 }
 
+// An end date instead of a daily hour: k moments spread evenly over the daytime hours (from–to,
+// Israel time) between a and the end; the last one is the end itself (or the close of that day's window).
+function endMoments_(rule, a, k) {
+  if (k <= 0) return [];
+  const end = Number(rule.end) || 0, f = parseTime_(rule.from) || { hh: 8, mm: 0 }, to = parseTime_(rule.to) || { hh: 22, mm: 0 };
+  const wins = [];
+  if (end > a) {
+    const p = localDay_(a).split('-').map(Number);
+    for (let i = 0; i < 400; i++) {
+      const cal = new Date(Date.UTC(p[0], p[1] - 1, p[2] + i));
+      const y = cal.getUTCFullYear(), m = cal.getUTCMonth() + 1, dd = cal.getUTCDate();
+      const ws = Math.max(a, localMs_(y, m, dd, f.hh, f.mm)), we = Math.min(end, localMs_(y, m, dd, to.hh, to.mm));
+      if (we > ws) wins.push([ws, we]);
+      if (localMs_(y, m, dd, 0, 0) > end) break;
+    }
+  }
+  const total = wins.reduce((n, w) => n + (w[1] - w[0]), 0);
+  // No daytime left before the end: whatever is left opens at the end.
+  if (!total) { const at = Math.max(end, a + 1); const r = []; for (let i = 0; i < k; i++) r.push(at); return r; }
+  const res = [];
+  for (let i = 0; i < k; i++) {
+    let left = total * (i + 1) / k, j = 0;
+    while (j < wins.length - 1 && left > wins[j][1] - wins[j][0]) { left -= wins[j][1] - wins[j][0]; j++; }
+    res.push(Math.floor((wins[j][0] + left) / 60000) * 60000 || wins[j][0]);
+  }
+  return res;
+}
+
 // ---------- the reveal: how many cards are open for everyone in a team right now ----------
 
 function maxLen_(T) {
@@ -321,10 +349,18 @@ function revealState_(T, t) {
   let count = Math.min(R.base.count, N);
   const times = R.log.slice(0, count);
   const viewing = T.phase === 'viewing';
+  let next = null, projection = [];
+  if (viewing && R.rule.mode === 'end' && count < N) {
+    const all = endMoments_(R.rule, R.base.at, N - count);
+    const past = all.filter(x => x <= t);
+    past.forEach(x => { count++; times.push(x); });
+    projection = all.slice(past.length);
+    next = projection.length ? projection[0] : null;
+    return { count: count, times: times, N: N, next: next, projection: projection };
+  }
   if (viewing && R.rule.auto && count < N) {
     moments_(R.rule, R.base.at, t, N - count).forEach(x => { count++; times.push(x); });
   }
-  let next = null, projection = [];
   if (viewing && R.rule.auto && count < N) {
     projection = moments_(R.rule, t, t + 800 * 86400000, N - count);
     next = projection.length ? projection[0] : null;
@@ -681,7 +717,8 @@ function admin_(a, q) {
     case 'adm.push': return mutate_(d => {
       const title = clean_(q.title, 80) || (T(d).title || DEFAULT_TITLE), body = clean_(q.body, 300);
       if (!body) fail_('empty');
-      const to = q.to === 'trainees' ? trainees_(d, tid) : members_(d, tid);
+      const ids = Array.isArray(q.ids) ? q.ids.map(String) : null;
+      const to = (q.to === 'trainees' ? trainees_(d, tid) : members_(d, tid)).filter(p => !ids || ids.indexOf(p.id) >= 0);
       to.forEach(p => queue_(d, p.id, title, body));
       const v = view(d);
       v.sent = to.filter(p => (push_(d).subs[p.id] || []).length).length;
@@ -800,8 +837,9 @@ function adminView_(d, au, tid) {
   const rs = revealState_(T, t);
   const per = {};
   trainees_(d, tid).forEach(p => {
-    const ord = (T.order && T.order[p.id]) || [];
-    per[p.id] = { total: ord.length, open: Math.min(rs.count, ord.length) };
+    const ord = ((T.order && T.order[p.id]) || []);
+    const real = id => id !== '-';
+    per[p.id] = { total: ord.filter(real).length, open: ord.slice(0, rs.count).filter(real).length };
   });
   const letters = {};
   d.people.forEach(p => {
@@ -819,6 +857,7 @@ function adminView_(d, au, tid) {
   return {
     ok: true, now: t, title: T.title || DEFAULT_TITLE, phase: T.phase,
     scope: { sup: !!au.sup, team: tid },
+    caps: ['end', 'remind'],                    // what this version of the server can do (the site asks)
     teams: (au.sup ? d.teamOrder : [tid]).map(id => {
       const X = d.teams[id];
       return { id: id, name: X.name, title: X.title, phase: X.phase, pw: !!X.admin, n: trainees_(d, id).length };
@@ -850,10 +889,19 @@ function setPhase_(d, T, phase) {
     T.order = null;
   }
   if (phase === 'viewing') {
+    // Everyone opens on the same rounds. Whoever got fewer cards gets them spread over the rounds
+    // ('-' is a round with nothing for that trainee), and the letter to self opens last, for everyone together.
+    const tr = trainees_(d, T.id), got = {};
+    tr.forEach(p => { got[p.id] = shuffle_(d.cards.filter(c => c.to === p.id && !c.hidden).map(c => c.id)); });
+    const anyLetter = tr.some(p => hasLetter_(d, p.id));
+    const slots = tr.reduce((n, p) => Math.max(n, got[p.id].length), 0);
     const o = {};
-    trainees_(d, T.id).forEach(p => {
-      const ids = shuffle_(d.cards.filter(c => c.to === p.id && !c.hidden).map(c => c.id));
-      if (hasLetter_(d, p.id)) ids.push('L');
+    tr.forEach(p => {
+      const k = got[p.id].length, ids = [];
+      for (let i = 0; i < slots; i++) ids.push('-');
+      got[p.id].forEach((id, i) => { ids[Math.floor(i * slots / k)] = id; });
+      if (anyLetter) ids.push(hasLetter_(d, p.id) ? 'L' : '-');
+      while (ids.length && ids[ids.length - 1] === '-') ids.pop();
       o[p.id] = ids;
     });
     T.order = o;
@@ -872,14 +920,27 @@ function setPhase_(d, T, phase) {
   }
 }
 
+function hm_(tm) { return (tm.hh < 10 ? '0' : '') + tm.hh + ':' + (tm.mm < 10 ? '0' : '') + tm.mm; }
+
+// Two ways to open: every chosen day at one hour (mode 'daily'), or spread over daytime hours until
+// an end date (mode 'end'). Each keeps the other's settings, so switching back finds them as they were.
 function setRule_(T, q) {
   const t = now_();
   const rs = revealState_(T, t);
-  const tm = parseTime_(q.time);
-  const days = (Array.isArray(q.days) ? q.days : []).map(Number).filter((x, i, a) => x >= 0 && x <= 6 && a.indexOf(x) === i).sort();
-  if (!tm) fail_('bad_time');
+  const old = T.reveal.rule || {};
+  const rule = { auto: !!q.auto, mode: 'daily', time: old.time || '20:00', days: old.days || [0, 1, 2, 3, 4, 5, 6], end: old.end || null, from: old.from || '08:00', to: old.to || '22:00' };
+  if (q.mode === 'end') {
+    const end = Number(q.end), f = parseTime_(q.from), to = parseTime_(q.to);
+    if (!end || !isFinite(end) || !f || !to || f.hh * 60 + f.mm >= to.hh * 60 + to.mm) fail_('bad_time');
+    rule.mode = 'end'; rule.auto = true; rule.end = end; rule.from = hm_(f); rule.to = hm_(to);
+  } else {
+    const tm = parseTime_(q.time);
+    if (!tm) fail_('bad_time');
+    rule.time = hm_(tm);
+    rule.days = (Array.isArray(q.days) ? q.days : []).map(Number).filter((x, i, a) => x >= 0 && x <= 6 && a.indexOf(x) === i).sort();
+  }
   rebase_(T, rs, t);
-  T.reveal.rule = { auto: !!q.auto, time: (tm.hh < 10 ? '0' : '') + tm.hh + ':' + (tm.mm < 10 ? '0' : '') + tm.mm, days: days };
+  T.reveal.rule = rule;
 }
 
 function openNow_(T) {
