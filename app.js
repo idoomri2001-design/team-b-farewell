@@ -1222,7 +1222,7 @@ const A = {
   vTeams() {
     const ph = { setup: 'הכנה', writing: 'כתיבה', viewing: 'פתיחה' };
     return `<h3 class="sec">צוותים</h3><section class="glass" style="padding-top:6px;padding-bottom:10px">
-      ${this.teams().map(t => `<button class="kv kvbtn" data-act="aTeamSheet" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b> · ${t.n} חניכים · ${ph[t.phase]}</span><b>${t.pw ? 'למפקד יש סיסמה' : 'אין סיסמת מפקד'} ‹</b></button>`).join('')}
+      ${this.teams().map(t => `<button class="kv kvbtn" data-act="aTeamSheet" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b> · ${t.n} חניכים · ${ph[t.phase]}</span><b>${t.pw ? 'יש מפקד עם סיסמה' : 'רק אתה מנהל'} ‹</b></button>`).join('')}
       <label class="field"><span>צוות חדש</span><input class="input" id="tNew" maxlength="40" placeholder="למשל: צוות א׳"></label>
       <div class="btns"><button class="btn ghost small" data-act="aTeamAdd">הוספת צוות</button></div>
       <p class="note" style="margin-bottom:0">לכל צוות שלבים ותזמון משלו, וחניכים רואים רק את הצוות שלהם. לכל מפקד צוות אפשר לתת סיסמה משלו: הוא נכנס באותו קישור ניהול, ורואה ומנהל רק את הצוות שלו.</p></section>`;
@@ -1234,10 +1234,10 @@ const A = {
     openSheet(`<div class="grab"></div><div class="shd"><span style="min-width:64px"></span><b>${esc(t.name)}</b><button class="tbtn strong" data-act="closeSheet">סגירה</button></div>
       <label class="field" style="margin-top:0"><span>שם הצוות</span><input class="input" id="tName" maxlength="40" value="${esc(t.name)}"></label>
       <div class="btns"><button class="btn ghost small" data-act="aTeamName" data-id="${esc(t.id)}">שמירת השם</button></div>
-      <label class="field"><span>${t.pw ? 'סיסמה חדשה למפקד הצוות' : 'סיסמה למפקד הצוות'}</span><input class="input" id="tPw" autocomplete="off" placeholder="לפחות 4 תווים, שונה משלך"></label>
+      <label class="field"><span>${t.pw ? 'סיסמה חדשה למפקד הצוות' : 'סיסמה למפקד הצוות (לא חובה)'}</span><input class="input" id="tPw" autocomplete="off" placeholder="לפחות 4 תווים, שונה משלך"></label>
       <div class="btns"><button class="btn ghost small" data-act="aTeamPw" data-id="${esc(t.id)}">שמירת הסיסמה</button>${t.pw ? `<button class="btn ghost small danger" data-act="aTeamPwOff" data-id="${esc(t.id)}">ביטול הסיסמה</button>` : ''}</div>
       <div class="kv" style="margin-top:14px"><span>קישור הניהול למפקד</span><b><button class="link" data-act="aCopyText" data-text="${esc(url)}" style="padding:0">העתקה</button></b></div>
-      <p class="note">את הסיסמה שולחים למפקד בנפרד מהקישור. עם הסיסמה הוא רואה ומנהל רק את ${esc(t.name)}: אנשים, קלפים, שלבים ותזמון.</p>
+      <p class="note">רק אם מישהו אחר מנהל את הצוות הזה. הסיסמה שלך נכנסת לכל הצוותים בכל מקרה. את הסיסמה שולחים למפקד בנפרד מהקישור. עם הסיסמה הוא רואה ומנהל רק את ${esc(t.name)}: אנשים, קלפים, שלבים ותזמון.</p>
       ${t.n === 0 && this.teams().length > 1 ? `<div class="btns"><button class="btn ghost danger" data-act="aTeamDel" data-id="${esc(t.id)}">מחיקת הצוות</button></div>` : ''}`);
   },
 
