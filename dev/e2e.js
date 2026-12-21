@@ -98,11 +98,7 @@ const TEXTS = [
   await page.setInputFiles('#pickPhoto', photos.slice(0, 2));
   await page.waitForSelector('.thumb:not(:has(.spin))', { timeout: 10000 });
   await page.waitForFunction(() => !document.querySelector('.thumb .spin'), null, { timeout: 15000 });
-  await page.click('[data-act="cRec"]');
-  await page.waitForTimeout(2600);
-  await snap('06-composer-recording');
-  await page.click('[data-act="cRecStop"]');
-  await page.waitForFunction(() => document.querySelector('.recbox .player') && !document.querySelector('.recbox .spinner'), null, { timeout: 15000 });
+  if (await page.$('[data-act="cRec"], [data-act="cPickAudio"]')) throw new Error('recording is still offered');
   await snap('07-composer-filled');
   await page.click('[data-act="cSave"]');
   await page.waitForSelector('.sheet', { state: 'detached' });
@@ -193,15 +189,12 @@ const TEXTS = [
     await page.click('.sheet [data-act="closeSheet"]');
     await page.waitForTimeout(500);
   }
-  await page.click('[data-tab="wrote"]');
-  await snap('23-trainee-wrote');
-
-  // רותם sees what he wrote
+  // while the cards open, nobody sees what they wrote
+  if (await page.$('[data-tab="wrote"]')) throw new Error('the wrote tab is still shown while cards open');
   await page.goto(BASE + '?u=' + tok('רותם'));
   await page.waitForSelector('html[data-loaded]');
-  await page.waitForSelector('[data-tab="wrote"]');
-  await page.click('[data-tab="wrote"]');
-  await snap('24-writer-wrote');
+  await page.waitForSelector('[data-tab="today"]');
+  if (await page.$('[data-tab="wrote"]')) throw new Error('the wrote tab is still shown to the writer');
 
   // ---- open everything, then the PDF
   for (let i = 0; i < 30; i++) { const r = await call({ a: 'adm.open', pw: PW }); if (!r.ok) break; }

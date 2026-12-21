@@ -261,11 +261,12 @@ function confetti(n = 90) {
   setTimeout(() => box.remove(), 5500);
 }
 
-const APP_NAME = 'נפרדים';
+const APP_NAME = 'רגעים';
+const COURSE = 'קורס 47';
 function setHeader(eyebrow, title, chips) {
   $('#eyebrow').textContent = eyebrow || '';
-  $('#title').textContent = title || ls.get('tbf_title') || APP_NAME;
-  document.title = title || ls.get('tbf_title') || APP_NAME;
+  $('#title').textContent = title || COURSE;
+  document.title = APP_NAME;
   $('#chips').innerHTML = chips ? chips + '<button class="chip rfb" data-act="refresh" aria-label="רענון"><span class="ic">↻</span>רענון</button>' : '';
 }
 
@@ -334,14 +335,8 @@ async function userRefresh(show) {
     setTimeout(hide, ok ? 900 : 1800);
   });
 })();
-// The name under the icon on the home screen, and in the phone's notification settings: the team's.
-function appName() { return (T.d && T.d.team && T.d.team.name) || ls.get('tbf_app') || APP_NAME; }
-function setAppName(name) {
-  if (!name) return;
-  ls.set('tbf_app', name);
-  const m = document.querySelector('meta[name="apple-mobile-web-app-title"]');
-  if (m) m.setAttribute('content', name);
-}
+// The name under the icon on the home screen, and in the phone's notification settings.
+function appName() { return APP_NAME; }
 function setTabs(list, cur, badges = {}) {
   const nav = $('#tabs');
   if (!list || list.length < 2) { nav.hidden = true; document.body.classList.add('notabs'); return; }
@@ -358,8 +353,9 @@ function main(html) {
 }
 
 // Card faces and pieces
-const backInner = (title, small) => `<span class="cn a">✦</span><span class="cn b">✦</span><span class="cn c">✦</span><span class="cn d">✦</span><div class="seal"><span>ב׳</span></div><div class="lbl">${esc(title)}${small ? `<small>${esc(small)}</small>` : ''}</div>`;
-const miniBack = () => `<div class="face back mb"><div class="seal"><span>ב׳</span></div></div>`;
+const PIN = '<div class="pin"><img src="icons/pin-bird.png" alt=""></div>';
+const backInner = (title, small) => `${PIN}<div class="lbl">${esc(COURSE)}${small ? `<small>${esc(small)}</small>` : ''}</div>`;
+const miniBack = () => `<div class="face back mb">${PIN}</div>`;
 
 function photosHTML(ids) {
   if (!ids || !ids.length) return '';
@@ -589,8 +585,6 @@ const T = {
       this.lastJson = js;
       this.d = r;
       ls.set(this.cacheKey(), JSON.stringify(r));
-      if (r.title) ls.set('tbf_title', r.title);
-      if (r.team) setAppName(r.team.name);
       if (changed || first) this.renderSoon();
       this.schedule();
     } catch (e) {
@@ -656,7 +650,8 @@ const T = {
   tabs() {
     const d = this.d, tr = d.me.role === 'trainee';
     if (d.phase === 'writing') return tr ? [['write', 'כתיבה', I.pen], ['letter', 'מכתב לעצמי', I.letter]] : [['write', 'כתיבה', I.pen]];
-    if (d.phase === 'viewing') return tr ? [['today', 'היום', I.card], ['mine', 'הקלפים שלי', I.stack], ['wrote', 'כתבתי', I.sent]] : [['wrote', 'כתבתי', I.sent]];
+    // While the cards open, what one wrote stays sealed for the writer too.
+    if (d.phase === 'viewing') return tr ? [['today', 'היום', I.card], ['mine', 'הקלפים שלי', I.stack]] : [];
     return [];
   },
 
@@ -668,7 +663,7 @@ const T = {
       : d.phase === 'viewing' ? '<span class="chip live"><span class="dot"></span>ימי הפתיחה</span>'
         : '<span class="chip"><span class="dot"></span>עוד לא התחלנו</span>';
     const bell = d.push ? `<button class="chip bell ${d.push.n ? 'on' : ''}" data-act="bell">🔔 ${d.push.n ? 'התראות פעילות' : 'הפעלת התראות'}</button>` : '';
-    setHeader(`היי ${d.me.name}`, d.title, chip + (staff ? '<span class="chip">סגל</span>' : '') + bell);
+    setHeader(`היי ${d.me.name}${d.team ? ` · ${d.team.name}` : ''}`, COURSE, chip + (staff ? '<span class="chip">סגל</span>' : '') + bell);
     const tabs = this.tabs();
     if (!tabs.some(t => t[0] === this.tab)) this.tab = tabs.length ? tabs[0][0] : null;
     const badges = {};
@@ -676,11 +671,20 @@ const T = {
     setTabs(tabs, this.tab, badges);
     stopPlayers($('#app'));
     if (d.phase === 'setup') return main(this.vSetup());
+    if (!tabs.length) return main(this.vStaffDone());
     const v = { write: this.vWrite, letter: this.vLetter, today: this.vToday, mine: this.vMine, wrote: this.vWrote }[this.tab];
     main(v ? v.call(this) : '');
     hydrate($('#app'));
     this.tick();
     $$('textarea.auto', $('#app')).forEach(autosize);
+  },
+
+  vStaffDone() {
+    return `<section class="glass center" style="margin-top:12px;padding:28px 20px">
+      <div style="width:92px;height:128px;margin:0 auto 18px;position:relative">${miniBack()}</div>
+      <h2 style="margin:0 0 8px;font:700 22px/1.3 var(--h)">הכתיבה נסגרה</h2>
+      <p class="sub" style="margin:0">הקלפים שלך בדרך לחניכים 💙 הם נפתחים להם יום אחרי יום.</p>
+    </section>`;
   },
 
   vSetup() {
@@ -704,7 +708,7 @@ const T = {
     const btn = p => {
       const w = W.get(p.id);
       if (p.open === false) {
-        return w ? `<button class="person done shut" data-act="readMine" data-id="${esc(w.id)}"><span class="tick">✓</span>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">נכתב · נסגר</span></button>`
+        return w ? `<button class="person done shut" disabled><span class="tick">✓</span>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">נכתב · נסגר</span></button>`
           : `<button class="person shut" disabled>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">הכתיבה נסגרה</span></button>`;
       }
       return `<button class="person ${w ? 'done' : ''}" data-act="compose" data-id="${p.id}">${w ? '<span class="tick">✓</span>' : ''}${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">${w ? 'נכתב' : 'עוד לא'}</span></button>`;
@@ -874,10 +878,10 @@ const T = {
       const cards = V.cards.filter(c => !c.letter).map(c => ({ from: c.fromName, staff: c.fromRole === 'staff', text: c.text, photos: c.photos || [], at: c.at }));
       const L = V.cards.find(c => c.letter);
       const blob = await Pdf.build({
-        title: d.title, name: d.me.name, cards, letter: L ? { text: L.text, at: L.at } : null,
+        title: COURSE, name: d.me.name, cards, letter: L ? { text: L.text, at: L.at } : null,
         image: id => Media.blob(id), progress
       });
-      return { blob, name: pdfName(d.title, d.me.name) };
+      return { blob, name: pdfName(COURSE, d.me.name) };
     });
   }
 };
@@ -981,8 +985,6 @@ const Composer = {
       h += `<div class="recbox"><div class="player" style="margin:0;flex:1;background:none;padding:0" ${a.url ? '' : `data-mid="${esc(a.id)}"`} data-dur="${a.dur || ''}"><button class="pb" data-act="play" aria-label="השמעת ההקלטה" disabled>${I.play}</button><div class="bar"><i></i></div><span class="tm">${a.dur ? fmtDur(a.dur) : '—'}</span></div>
         ${a.status === 'up' ? '<div class="spinner"></div>' : a.status === 'err' ? '<span style="color:var(--red);font-size:13px">לא עלה</span>' : ''}
         <button class="iconbtn" data-act="cRmAudio" aria-label="מחיקת ההקלטה">${I.x}</button></div>`;
-    } else {
-      h += `<div class="recbox"><button class="recbtn" data-act="cRec" aria-label="התחלת הקלטה">${I.mic}</button><div class="tx"><b>הקלטה קולית</b><span>עד 3 דקות · <button class="link" data-act="cPickAudio" style="padding:0;font-size:13px">או בחירת קובץ שמע</button></span></div></div>`;
     }
     box.innerHTML = h;
     hydrate(box);
@@ -1135,7 +1137,7 @@ const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 const A = {
   d: null, tab: 'ov', sel: null, open: null, pw: ls.get('tbf_pw') || '', team: ls.get('tbf_team') || '',
   async boot() {
-    setHeader('מסך ניהול', APP_NAME);
+    setHeader('מסך ניהול', COURSE);
     if (!API) return W.start();
     ls.del('tbf_api_new');
     // The server code, ready to copy when it needs an update (copying must happen inside the tap).
@@ -1217,7 +1219,7 @@ const A = {
     if (!d) return;
     const ph = { setup: 'הכנה', writing: 'הכתיבה פתוחה', viewing: 'ימי הפתיחה' }[d.phase];
     const tn = this.teamName(this.tid());
-    setHeader(tn && (this.teams().length > 1 || !this.sup()) ? `מסך ניהול · ${tn}` : 'מסך ניהול', d.title, `<span class="chip ${d.phase === 'setup' ? '' : 'live'}"><span class="dot"></span>${ph}</span>${this.sup() ? '' : '<span class="chip">מפקד צוות</span>'}`);
+    setHeader(tn && (this.teams().length > 1 || !this.sup()) ? `מסך ניהול · ${tn}` : 'מסך ניהול', COURSE, `<span class="chip ${d.phase === 'setup' ? '' : 'live'}"><span class="dot"></span>${ph}</span>${this.sup() ? '' : '<span class="chip">מפקד צוות</span>'}`);
     setTabs([['ov', 'סקירה', I.grid], ['people', 'אנשים', I.people], ['cards', 'קלפים', I.stack], ['sched', 'תזמון', I.clock]], this.tab);
     stopPlayers($('#app'));
     const sw = this.sup() && this.teams().length > 1
@@ -1275,9 +1277,7 @@ const A = {
     if (d.scope && this.sup()) h += this.vTeams();
     const many = this.teams().length > 1 || !this.sup();
     h += `<h3 class="sec">הגדרות${many ? ` <small>${esc(this.teamName(this.tid()))}</small>` : ''}</h3><section class="glass">
-      <label class="field" style="margin-top:0"><span>${many ? 'כותרת האתר לחניכי הצוות' : 'כותרת האתר'}</span><input class="input" id="sTitle" maxlength="60" value="${esc(d.title)}"></label>
-      <div class="btns"><button class="btn ghost small" data-act="aTitle">שמירת הכותרת</button></div>
-      <label class="field"><span>${!d.scope ? 'סיסמת מנהל חדשה' : this.sup() ? 'סיסמת המנהל הראשי, חדשה' : 'סיסמת הניהול של הצוות, חדשה'}</span><input class="input" type="password" id="sPw" autocomplete="new-password"></label>
+      <label class="field" style="margin-top:0"><span>${!d.scope ? 'סיסמת מנהל חדשה' : this.sup() ? 'סיסמת המנהל הראשי, חדשה' : 'סיסמת הניהול של הצוות, חדשה'}</span><input class="input" type="password" id="sPw" autocomplete="new-password"></label>
       <div class="btns"><button class="btn ghost small" data-act="aPw">החלפת הסיסמה</button></div>
       ${d.folderUrl ? `<div class="kv" style="margin-top:10px"><span>כל הנתונים והקבצים</span><b><a href="${esc(d.folderUrl)}" target="_blank" rel="noopener">התיקייה בדרייב ↗</a></b></div>` : ''}
       ${this.sup() ? `<div class="kv"><span>קוד השרת, לעדכון ב-Apps Script</span><b><button class="link" data-act="aCopyCode" style="padding:0">העתקה</button></b></div>` : ''}
@@ -1418,7 +1418,7 @@ const A = {
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
   },
   personMsg(p) {
-    return `היי ${p.name} 💌\nזה הקישור האישי שלך ל${this.d.title}:\n${this.link(p)}\n\nהקישור אישי, לא להעביר הלאה. הוא פותח את הקלפים שלך.\nטיפ: אחרי שנכנסים, ״שיתוף״ ← ״הוספה למסך הבית״, ומשם להפעיל 🔔 התראות כדי לדעת כשנפתח לך קלף.`;
+    return `היי ${p.name} 💌\nזה הקישור האישי שלך ל״${APP_NAME}״ של ${COURSE}:\n${this.link(p)}\n\nהקישור אישי, לא להעביר הלאה. הוא פותח את הקלפים שלך.\nטיפ: אחרי שנכנסים, ״שיתוף״ ← ״הוספה למסך הבית״, ומשם להפעיל 🔔 התראות כדי לדעת כשנפתח לך קלף.`;
   },
   async copy(text, ok) {
     try { await navigator.clipboard.writeText(text); toast(ok || 'הועתק ✓'); }
@@ -1451,11 +1451,11 @@ const A = {
     if (!P) return;
     await PdfUI.make(btn, async progress => {
       const blob = await Pdf.build({
-        title: this.d.title, name: P.name, letter: null,
+        title: COURSE, name: P.name, letter: null,
         cards: P.cards.map(c => { const w = this.d.people.find(p => p.id === c.from); return { from: this.name(c.from), staff: w && w.role === 'staff', text: c.text, photos: c.photos || [], at: null }; }),
         image: id => Media.blob(id, true), progress
       });
-      return { blob, name: pdfName(this.d.title, P.name) };
+      return { blob, name: pdfName(COURSE, P.name) };
     });
   }
 };
@@ -1493,7 +1493,7 @@ const W = {
   },
   line: url => `window.TBF_API = '${url}';\n`,
   start() {
-    setHeader('התקנה', APP_NAME);
+    setHeader('התקנה', COURSE);
     setTabs(null);
     fetch('server/Code.gs', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => { this.code = t; }).catch(() => {});
     this.render();
@@ -1649,7 +1649,7 @@ const ACT = {
     const body = ($('#pushBody').value || '').trim();
     if (!body) return toast('צריך לכתוב הודעה', true);
     b.disabled = true;
-    try { const r = await api('adm.push', { pw: A.pw, body }); A.adopt(r); $('#pushBody').value = ''; toast(`נשלח ל-${r.sent} ✓`); A.render(); }
+    try { const r = await api('adm.push', { pw: A.pw, body, title: APP_NAME }); A.adopt(r); $('#pushBody').value = ''; toast(`נשלח ל-${r.sent} ✓`); A.render(); }
     catch (e) { toast(errMsg(e), true); b.disabled = false; }
   },
   bell: () => Push.sheet(),
@@ -1713,7 +1713,6 @@ const ACT = {
     if (auto && !days.length) return toast('צריך לבחור לפחות יום אחד', true);
     await A.act('adm.rule', { auto, time, days }, 'התזמון נשמר ✓');
   },
-  aTitle: async () => { await A.act('adm.title', { title: $('#sTitle').value }, 'הכותרת נשמרה ✓'); },
   aPw: async () => {
     const next = $('#sPw').value;
     if (next.length < 4) return toast(ERRS.short, true);
@@ -1735,9 +1734,17 @@ document.addEventListener('click', e => {
     return;
   }
   const b = e.target.closest('[data-act]');
-  if (!b || b.disabled) return;
+  if (!b || b.disabled || b.dataset.busy) return;
   const f = ACT[b.dataset.act];
-  if (f) { e.preventDefault(); f(b, e); }
+  if (!f) return;
+  e.preventDefault();
+  const r = f(b, e);
+  if (r && typeof r.then === 'function') {
+    b.dataset.busy = '1';                                         // a second tap is ignored at once
+    const t = setTimeout(() => b.classList.add('busy'), 120);     // quick answers don't flash a spinner
+    b.setAttribute('aria-busy', 'true');
+    r.catch(() => {}).finally(() => { clearTimeout(t); delete b.dataset.busy; b.classList.remove('busy'); b.removeAttribute('aria-busy'); });
+  }
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;

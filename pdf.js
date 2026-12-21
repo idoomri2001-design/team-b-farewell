@@ -7,7 +7,7 @@ const Pdf = (() => {
   const W = 1240, H = 1754, M = 130;           // A4 at 150 dpi
   const SERIF = '"Frank Ruhl Libre", Georgia, serif';
   const SANS = 'Heebo, "Arial Hebrew", Arial, sans-serif';
-  const NAVY = '#1b2244', INK = '#2a2418', MUTE = '#8d8270', GOLD = '#b8893a';
+  const NAVY = '#1b2244', INK = '#1b2336', MUTE = '#7a869a', GOLD = '#4f7fb8';
   const BOTTOM = H - 165;
 
   async function fontsReady() {
@@ -48,9 +48,9 @@ const Pdf = (() => {
 
   function divider(x, y, w = 420, color = GOLD) {
     const g = x.createLinearGradient(W / 2 - w / 2, 0, W / 2 + w / 2, 0);
-    g.addColorStop(0, 'rgba(184,137,58,0)');
-    g.addColorStop(0.5, 'rgba(184,137,58,.75)');
-    g.addColorStop(1, 'rgba(184,137,58,0)');
+    g.addColorStop(0, 'rgba(79,127,184,0)');
+    g.addColorStop(0.5, 'rgba(79,127,184,.75)');
+    g.addColorStop(1, 'rgba(79,127,184,0)');
     x.fillStyle = g;
     x.fillRect(W / 2 - w / 2, y - 1, w / 2 - 26, 2);
     x.fillRect(W / 2 + 26, y - 1, w / 2 - 26, 2);
@@ -60,19 +60,19 @@ const Pdf = (() => {
 
   function paper(x) {
     const g = x.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, '#fffdf7');
-    g.addColorStop(1, '#f5ecd8');
+    g.addColorStop(0, '#fbfcfe');
+    g.addColorStop(1, '#e9eff7');
     x.fillStyle = g;
     x.fillRect(0, 0, W, H);
     x.lineWidth = 2.5;
-    x.strokeStyle = 'rgba(184,137,58,.55)';
+    x.strokeStyle = 'rgba(79,127,184,.55)';
     rr(x, 52, 52, W - 104, H - 104, 28);
     x.stroke();
     x.lineWidth = 1.5;
-    x.strokeStyle = 'rgba(184,137,58,.28)';
+    x.strokeStyle = 'rgba(79,127,184,.28)';
     rr(x, 68, 68, W - 136, H - 136, 20);
     x.stroke();
-    x.fillStyle = 'rgba(184,137,58,.8)';
+    x.fillStyle = 'rgba(79,127,184,.8)';
     [[96, 96], [W - 96, 96], [96, H - 96], [W - 96, H - 96]].forEach(([a, b]) => star(x, a, b, 11));
   }
 
@@ -120,9 +120,9 @@ const Pdf = (() => {
 
   function coverPage(x, meta) {
     const g = x.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#1b3c7e');
-    g.addColorStop(0.6, '#0d2048');
-    g.addColorStop(1, '#081633');
+    g.addColorStop(0, '#1c4e80');
+    g.addColorStop(0.55, '#1a245c');
+    g.addColorStop(1, '#2e1654');
     x.fillStyle = g;
     x.fillRect(0, 0, W, H);
     const rg = x.createRadialGradient(W / 2, 520, 40, W / 2, 520, 900);
@@ -131,7 +131,7 @@ const Pdf = (() => {
     x.fillStyle = rg;
     x.fillRect(0, 0, W, H);
     x.save();
-    x.strokeStyle = 'rgba(236,199,127,.075)';
+    x.strokeStyle = 'rgba(200,225,255,.045)';
     x.lineWidth = 1.5;
     for (let i = -H; i < W + H; i += 36) {
       x.beginPath(); x.moveTo(i, 0); x.lineTo(i + H, H); x.stroke();
@@ -139,14 +139,14 @@ const Pdf = (() => {
     }
     x.restore();
     x.lineWidth = 3;
-    x.strokeStyle = 'rgba(236,199,127,.6)';
+    x.strokeStyle = 'rgba(210,228,255,.5)';
     rr(x, 52, 52, W - 104, H - 104, 30);
     x.stroke();
     x.lineWidth = 1.5;
-    x.strokeStyle = 'rgba(236,199,127,.3)';
+    x.strokeStyle = 'rgba(210,228,255,.22)';
     rr(x, 72, 72, W - 144, H - 144, 22);
     x.stroke();
-    x.fillStyle = 'rgba(236,199,127,.85)';
+    x.fillStyle = 'rgba(210,228,255,.75)';
     [[104, 104], [W - 104, 104], [104, H - 104], [W - 104, H - 104]].forEach(([a, b]) => star(x, a, b, 13));
 
     // the two emblems with the motto between them
@@ -163,38 +163,28 @@ const Pdf = (() => {
       x.fillText('״הדואג לדורות – מחנך אנשים״', W / 2, ey + eh / 2 + 14);
     }
 
-    // the seal
-    const cx = W / 2, cy = 610, r = 140;
-    x.save();
-    x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 40; x.shadowOffsetY = 14;
-    const sg = x.createRadialGradient(cx - 50, cy - 60, 10, cx, cy, r);
-    sg.addColorStop(0, '#fff0c4'); sg.addColorStop(0.4, '#e2b25b'); sg.addColorStop(0.8, '#b07a28'); sg.addColorStop(1, '#8d5d18');
-    x.fillStyle = sg;
-    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
-    x.restore();
-    x.setLineDash([10, 9]);
-    x.lineWidth = 3;
-    x.strokeStyle = 'rgba(98,62,12,.45)';
-    x.beginPath(); x.arc(cx, cy, r - 18, 0, Math.PI * 2); x.stroke();
-    x.setLineDash([]);
-    x.textAlign = 'center';
-    x.fillStyle = '#5b3c0d';
-    x.font = `800 150px ${SERIF}`;
-    x.fillText('ב׳', cx, cy + 46);
+    // the pin: the silver bird, glowing
+    if (meta.bird) {
+      const bw = 680, bh = bw * meta.bird.height / meta.bird.width;
+      x.save();
+      x.shadowColor = 'rgba(140,200,255,.65)'; x.shadowBlur = 60;
+      x.drawImage(meta.bird, (W - bw) / 2, 610 - bh / 2, bw, bh);
+      x.restore();
+    }
 
     const tg = x.createLinearGradient(0, 860, 0, 980);
-    tg.addColorStop(0, '#fbe9b8'); tg.addColorStop(1, '#d9a84f');
+    tg.addColorStop(0, '#ffffff'); tg.addColorStop(1, '#a9cdf5');
     x.fillStyle = tg;
     fitFont(x, meta.title, 700, 110, SERIF, W - 2 * M);
     x.fillText(meta.title, W / 2, 960);
     x.fillStyle = '#ffffff';
     fitFont(x, `הקלפים של ${meta.name}`, 600, 58, SANS, W - 2 * M);
     x.fillText(`הקלפים של ${meta.name}`, W / 2, 1070);
-    divider(x, 1140, 460, '#ecc77f');
-    x.fillStyle = 'rgba(243,220,166,.85)';
+    divider(x, 1140, 460, '#cfe3ff');
+    x.fillStyle = 'rgba(214,230,252,.85)';
     x.font = `400 36px ${SANS}`;
     x.fillText(meta.subtitle, W / 2, 1218);
-    if (meta.range) { x.font = `400 30px ${SANS}`; x.fillStyle = 'rgba(243,220,166,.6)'; x.fillText(meta.range, W / 2, 1272); }
+    if (meta.range) { x.font = `400 30px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.6)'; x.fillText(meta.range, W / 2, 1272); }
   }
 
   function fillCover(x, img, dx, dy, dw, dh, r) {
@@ -358,7 +348,7 @@ const Pdf = (() => {
       const [c, x] = canvas();
       const emblem = async src => { try { return await bitmap(await (await fetch(src)).blob()); } catch (e) { return null; } };
       coverPage(x, {
-        title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')],
+        title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')], bird: await emblem('icons/pin-bird.png'),
         subtitle: `${cards.length === 1 ? 'קלף אחד' : `${cards.length} קלפים`}${letter ? ' ומכתב אחד' : ''}`,
         range: dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : ''
       });

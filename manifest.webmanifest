@@ -1,11 +1,11 @@
 {
-  "name": "נפרדים",
-  "short_name": "נפרדים",
+  "name": "רגעים",
+  "short_name": "רגעים",
   "dir": "rtl",
   "lang": "he",
   "display": "standalone",
-  "background_color": "#06122a",
-  "theme_color": "#06122a",
+  "background_color": "#070b13",
+  "theme_color": "#070b13",
   "icons": [
     { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }

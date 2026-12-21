@@ -1,4 +1,4 @@
-// נפרדים: service worker for notifications only (no offline cache).
+// רגעים: service worker for notifications only (no offline cache).
 // The server sends an empty push; we ask it what to show, using the link this phone saved.
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
@@ -10,7 +10,7 @@ async function meta() {
 
 self.addEventListener('push', e => e.waitUntil((async () => {
   const m = await meta();
-  let n = { title: 'נפרדים', body: 'יש משהו חדש בשבילך.' };
+  let n = { title: 'רגעים', body: 'יש משהו חדש בשבילך.' };
   if (m && m.api && m.t) {
     try {
       const ac = new AbortController(), to = setTimeout(() => ac.abort(), 15000);
