@@ -1115,13 +1115,6 @@ const A = {
     this.tick();
   },
 
-  groupMsg() {
-    const d = this.d, site = location.origin + location.pathname.replace(/index\.html$/, '');
-    if (d.phase === 'viewing') return `💌 ${d.title}: נפתח קלף חדש!\nהיכנסו לקישור האישי שלכם כדי לפתוח אותו.`;
-    if (d.phase === 'writing') return `✍️ ${d.title}: הכתיבה פתוחה!\nכל אחד כותב קלף לכל אחד מהצוות: ברכה, זיכרון, תודה, סליחה. אפשר לצרף תמונה או הקלטה.\nהקישור האישי שלכם נשלח אליכם בפרטי. לא להעביר אותו הלאה.`;
-    return `💌 ${d.title}\nבקרוב תקבלו קישור אישי. ${site}`;
-  },
-
   vOverview() {
     const d = this.d, tr = this.trainees(), st = this.staff(), R = d.reveal;
     const steps = ['setup', 'writing', 'viewing'], cur = steps.indexOf(d.phase);
@@ -1146,8 +1139,7 @@ const A = {
     h += `<div class="tiles" style="margin-top:12px">
       <div class="tile"><b>${d.cards.length}</b><span>קלפים</span></div>
       <div class="tile"><b>${active}<small style="font-size:14px;color:var(--mute)">/${writers.length}</small></b><span>כותבים</span></div>
-      <div class="tile"><b>${letters}<small style="font-size:14px;color:var(--mute)">/${tr.length}</small></b><span>מכתבים לעצמם</span></div></div>
-      <div class="btns"><button class="btn wa" data-act="aWaGroup">${I.wa}הודעה לקבוצה בוואטסאפ</button></div>`;
+      <div class="tile"><b>${letters}<small style="font-size:14px;color:var(--mute)">/${tr.length}</small></b><span>מכתבים לעצמם</span></div></div>`;
     h += this.vPush();
 
     h += `<h3 class="sec">חניכים <small>כתב · קיבל</small></h3><div class="list">`;
@@ -1255,7 +1247,6 @@ const A = {
       h += `<section class="glass" style="margin-top:12px"><b>פתיחה ידנית</b><p class="sub" style="margin:4px 0 0">פותח עכשיו לכל החניכים את הקלף הבא, בלי לחכות לשעה הקבועה. התזמון ממשיך כרגיל אחרי זה.</p>
         <div class="btns"><button class="btn ghost" data-act="aOpenNow">פתיחת קלף עכשיו לכולם</button></div></section>`;
     }
-    if (viewing) h += `<div class="btns"><button class="btn wa" data-act="aWaGroup">${I.wa}הודעה לקבוצה: נפתח קלף</button></div>`;
     const rows = [];
     (R.times || []).forEach((t, i) => rows.push(`<div class="kv"><span>סבב ${i + 1}</span><b>${esc(dateShort(t))} · ${esc(hhmm(t))}</b></div>`));
     (R.projection || []).forEach((t, i) => rows.push(`<div class="kv" style="opacity:.6"><span>סבב ${R.count + i + 1} (מתוכנן)</span><b>${esc(dateShort(t))} · ${esc(hhmm(t))}</b></div>`));
@@ -1502,7 +1493,6 @@ const ACT = {
   aSel: b => { A.sel = b.dataset.id; A.render(); },
   aWa: b => { const p = A.d.people.find(x => x.id === b.dataset.id); if (p) A.sendWa(A.personMsg(p)); },
   aCopy: b => { const p = A.d.people.find(x => x.id === b.dataset.id); if (p) A.copy(A.link(p), `הקישור של ${p.name} הועתק ✓`); },
-  aWaGroup: () => A.sendWa(A.groupMsg()),
   aPush: async b => {
     const body = ($('#pushBody').value || '').trim();
     if (!body) return toast('צריך לכתוב הודעה', true);
