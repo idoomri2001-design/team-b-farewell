@@ -159,11 +159,7 @@ const TEXTS = [
   await page.screenshot({ path: path.join(OUT, '16-trainee-flipping.png') });
   await page.waitForSelector('.reader', { timeout: 6000 });
   await snap('17-trainee-reader');
-  await page.click('.reader .heart');
-  await page.fill('.reader .thanks input', 'תודה אחי ❤️');
-  await page.click('.reader [data-act="reply"]');
-  await page.waitForTimeout(600);
-  await snap('18-trainee-reader-thanked');
+  if (await page.$('.reader .heart, .reader .thanks')) throw new Error('the card still has a heart or thanks');
 
   // make sure רותם's card is among the open ones: open rounds until it is
   let V;
@@ -194,22 +190,18 @@ const TEXTS = [
     await page.waitForSelector('.sheet .reader');
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(OUT, '22-trainee-read-sheet.png') });
-    await page.click('.sheet .heart');
-    await page.fill('.sheet .thanks input', 'תודה רותם, אתה אח 🙏');
-    await page.click('.sheet [data-act="reply"]');
-    await page.waitForTimeout(800);
     await page.click('.sheet [data-act="closeSheet"]');
     await page.waitForTimeout(500);
   }
   await page.click('[data-tab="wrote"]');
   await snap('23-trainee-wrote');
 
-  // רותם sees the heart
+  // רותם sees what he wrote
   await page.goto(BASE + '?u=' + tok('רותם'));
   await page.waitForSelector('html[data-loaded]');
   await page.waitForSelector('[data-tab="wrote"]');
   await page.click('[data-tab="wrote"]');
-  await snap('24-writer-sees-thanks');
+  await snap('24-writer-wrote');
 
   // ---- open everything, then the PDF
   for (let i = 0; i < 30; i++) { const r = await call({ a: 'adm.open', pw: PW }); if (!r.ok) break; }

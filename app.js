@@ -632,12 +632,11 @@ const T = {
   vWrote() {
     const d = this.d, list = d.written.slice().sort((a, b) => (d.names[a.to] || '').localeCompare(d.names[b.to] || '', 'he'));
     if (!list.length) return `<div class="empty"><div class="big">✉️</div><h2>לא כתבת קלפים</h2><p>${d.phase === 'viewing' ? 'שלב הכתיבה נסגר.' : ''}</p></div>`;
-    const hearts = list.filter(c => c.heart || c.reply).length;
-    return `<section class="glass hero"><div class="ring" style="--p:${list.length ? hearts / list.length : 0};--c:var(--pink)"><div><b>${hearts}</b><small>${hearts === 1 ? 'תודה' : 'תודות'}</small></div></div>
-      <div><h2>כתבת ${list.length === 1 ? 'קלף אחד' : `${list.length} קלפים`}</h2><p class="sub">כשמישהו פותח את הקלף שלך ושולח לב או תודה, זה יופיע כאן.</p></div></section>
+    const all = (d.people || []).length;
+    return `<section class="glass hero"><div class="ring" style="--p:${all ? Math.min(1, list.length / all) : 1}"><div><b>${list.length}</b><small>${all ? `מתוך ${all}` : 'קלפים'}</small></div></div>
+      <div><h2>כתבת ${list.length === 1 ? 'קלף אחד' : `${list.length} קלפים`}</h2><p class="sub">${d.phase === 'writing' ? 'אפשר לקרוא ולערוך אותם עד שהכתיבה נסגרת.' : 'הכתיבה נסגרה. כאן אפשר לקרוא מה כתבת.'}</p></div></section>
       <h3 class="sec">הקלפים שכתבת</h3><div class="list">${list.map(c => `<button class="item" data-act="readMine" data-id="${esc(c.id)}">${av(c.to, d.names[c.to] || '', 's')}
-        <span class="tx"><b>ל${esc(d.names[c.to] || '')}</b><span>${esc(snip(c.text) || (c.photos.length ? 'תמונה' : c.audio ? 'הקלטה' : ''))}</span>
-        ${c.heart || c.reply ? `<span class="reply">${c.heart ? '❤️' : '💬'} ${esc(c.reply || 'שלח לך לב')}</span>` : ''}</span><span class="chev">‹</span></button>`).join('')}</div>`;
+        <span class="tx"><b>ל${esc(d.names[c.to] || '')}</b><span>${esc(snip(c.text) || (c.photos.length ? 'תמונה' : c.audio ? 'הקלטה' : ''))}</span></span><span class="chev">‹</span></button>`).join('')}</div>`;
   },
 
   // ----- actions -----
@@ -664,31 +663,7 @@ const T = {
     const V = this.d.viewing, cur = V && V.cards.find(x => x.id === id);
     if (cur && (cur.letter || !V.remaining && V.cards.every(x => x.opened))) confetti();
   },
-  async heart(btn) {
-    const c = this.d.viewing.cards.find(x => x.id === btn.dataset.id);
-    if (!c) return;
-    c.heart = !c.heart;
-    btn.classList.toggle('on', c.heart);
-    btn.setAttribute('aria-pressed', c.heart);
-    if (c.heart) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
-    try { await api('heart', { t: TOKEN, id: c.id, heart: c.heart }); ls.set(this.cacheKey(), JSON.stringify(this.d)); }
-    catch (e) { c.heart = !c.heart; btn.classList.toggle('on', c.heart); toast(errMsg(e), true); }
-  },
-  async reply(btn) {
-    const c = this.d.viewing.cards.find(x => x.id === btn.dataset.id);
-    const inp = $('#rp-' + btn.dataset.id);
-    if (!c || !inp) return;
-    const text = inp.value.trim();
-    btn.disabled = true;
-    try {
-      await api('heart', { t: TOKEN, id: c.id, reply: text });
-      c.reply = text;
-      ls.set(this.cacheKey(), JSON.stringify(this.d));
-      toast(text ? `התודה נשלחה ל${c.fromName} ✓` : 'התודה נמחקה');
-      inp.blur();
-    } catch (e) { toast(errMsg(e), true); }
-    btn.disabled = false;
-  },
+
   async saveLetter(btn) {
     const ta = $('#ltext');
     if (!ta) return;
@@ -709,7 +684,6 @@ const T = {
     const sh = openSheet(`<div class="grab"></div><div class="shd"><span style="min-width:64px"></span><b>הקלף שכתבת</b><button class="tbtn strong" data-act="closeSheet">סגירה</button></div>
       <article class="paper reader"><div class="hd">${av(c.to, d.names[c.to])}<div class="who"><small>אל</small><b>${esc(d.names[c.to] || '')}</b></div><time>${esc(dateShort(c.updated))}</time></div>
       <div class="orn">✦</div><div class="body">${esc(c.text)}</div>${photosHTML(c.photos)}${c.audio ? playerHTML(c.audio, c.audioDur) : ''}
-      ${c.heart || c.reply ? `<div class="thanks"><div class="row" style="color:#b8264d;font-weight:600">${c.heart ? '❤️ ' : ''}${esc(d.names[c.to] || '')} ${c.reply ? 'כתב לך:' : 'שלח לך לב'}</div>${c.reply ? `<div class="body" style="font-size:18px;margin-top:6px">${esc(c.reply)}</div>` : ''}</div>` : ''}
       </article>`);
     hydrate(sh);
   },
@@ -743,11 +717,6 @@ function readerHTML(c) {
     <div class="body">${esc(c.text || '')}</div>
     ${photosHTML(c.photos)}
     ${c.audio ? playerHTML(c.audio, c.audioDur) : ''}
-    <div class="thanks"><div class="row">
-      <button class="heart ${c.heart ? 'on' : ''}" data-act="heart" data-id="${esc(c.id)}" aria-pressed="${!!c.heart}" aria-label="לב ל${esc(c.fromName)}">${I.heart}</button>
-      <input id="rp-${esc(c.id)}" maxlength="400" enterkeyhint="send" placeholder="תודה קצרה ל${esc(c.fromName)}…" value="${esc(c.reply || '')}">
-      <button class="send" data-act="reply" data-id="${esc(c.id)}">שליחה</button></div>
-      <div class="sent">${esc(c.fromName)} יראה את הלב ואת התודה שלך.</div></div>
   </article>`;
 }
 
@@ -1160,8 +1129,6 @@ const A = {
       const st = [];
       if (pos >= 0) st.push(per && pos < per.open ? '<span class="ab gr">נפתח</span>' : `<span class="ab">סבב ${pos + 1}</span>`);
       if (c.opened) st.push('<span class="ab">נקרא</span>');
-      if (c.heart) st.push('<span class="ab pk">❤️</span>');
-      if (c.reply) st.push(`<span class="ab pk">${esc(snip(c.reply, 40))}</span>`);
       if (c.hidden) st.push('<span class="ab rd">מוסתר</span>');
       const w = d.people.find(p => p.id === c.from);
       return `<article class="paper reader acard ${c.hidden ? 'hid' : ''}">
@@ -1398,8 +1365,6 @@ const ACT = {
   compose: b => Composer.open(b.dataset.id),
   flip: b => T.flip(b),
   nextSealed: () => { T.justOpened = null; T.render(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
-  heart: b => T.heart(b),
-  reply: b => T.reply(b),
   saveLetter: b => T.saveLetter(b),
   readMine: b => T.readMine(b.dataset.id),
   readCard: b => T.readCard(b.dataset.id),
@@ -1506,7 +1471,6 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'wPw2') { e.preventDefault(); $('[data-act="wConnect"]').click(); return; }
   if (e.target.id === 'apw' || e.target.id === 'apw2') { e.preventDefault(); ($('[data-act="aClaim"]') || $('[data-act="aLogin"]')).click(); }
-  else if (e.target.id && e.target.id.indexOf('rp-') === 0) { e.preventDefault(); const b = e.target.parentNode.querySelector('[data-act="reply"]'); if (b) b.click(); }
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'ltext' && T.d) ls.set('tbf_draft_L_' + T.d.me.id, JSON.stringify({ text: e.target.value, at: serverNow() }));
