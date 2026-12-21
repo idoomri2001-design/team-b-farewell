@@ -231,7 +231,7 @@ function closeSheet(force) {
   sh.classList.remove('on');
   document.documentElement.style.overflow = '';
   stopPlayers(sh);
-  setTimeout(() => { scrim.remove(); sh.remove(); }, 420);
+  setTimeout(() => { scrim.remove(); sh.remove(); }, 340);
   if (opt.onClose) opt.onClose();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('.lightbox')) $('.lightbox').remove(); else closeSheet(); } });
@@ -344,12 +344,16 @@ function setTabs(list, cur, badges = {}) {
   document.body.classList.remove('notabs');
   nav.innerHTML = list.map(([k, label, icon]) => `<button data-act="tab" data-tab="${k}" class="${k === cur ? 'on' : ''}" ${k === cur ? 'aria-current="page"' : ''}>${icon}<span>${label}</span>${badges[k] ? `<span class="badge">${badges[k]}</span>` : ''}</button>`).join('');
 }
-function main(html) {
-  const m = $('#app');
+// A short fade only when the screen changes. Redrawing the same screen (after a save, a refresh) shows at once.
+let VIEW = null;
+function main(html, view) {
+  const m = $('#app'), key = view == null ? html.slice(0, 60) : view;
   m.innerHTML = html;
-  m.style.animation = 'none';
+  if (key === VIEW) return;
+  VIEW = key;
+  m.classList.remove('fade');
   void m.offsetWidth;
-  m.style.animation = '';
+  m.classList.add('fade');
 }
 
 // Card faces and pieces
@@ -769,10 +773,10 @@ const T = {
     if (d.phase === 'writing' && d.me.role === 'trainee' && !(d.letter && d.letter.text)) badges.letter = '!';
     setTabs(tabs, this.tab, badges);
     stopPlayers($('#app'));
-    if (d.phase === 'setup') return main(this.vSetup());
-    if (!tabs.length) return main(this.vStaffDone());
+    if (d.phase === 'setup') return main(this.vSetup(), 't:setup');
+    if (!tabs.length) return main(this.vStaffDone(), 't:done');
     const v = { write: this.vWrite, letter: this.vLetter, today: this.vToday, mine: this.vMine, wrote: this.vWrote }[this.tab];
-    main(v ? v.call(this) : '');
+    main(v ? v.call(this) : '', 't:' + this.tab);
     hydrate($('#app'));
     this.tick();
     $$('textarea.auto', $('#app')).forEach(autosize);
@@ -1063,7 +1067,7 @@ const Composer = {
     });
     cnt();
     this.renderAtt();
-    if (!c && !restored) setTimeout(() => ta.focus(), 450);
+    if (!c && !restored) setTimeout(() => ta.focus(), 340);
   },
   canClose() {
     if (!this.st) return true;
@@ -1328,7 +1332,7 @@ const A = {
     stopPlayers($('#app'));
     const sw = this.sup() && this.teams().length > 1
       ? `<div class="scrollx teambar">${this.teams().map(t => `<button class="namechip ${t.id === this.tid() ? 'on' : ''}" data-act="aTeam" data-id="${esc(t.id)}">${esc(t.name)} <i>${t.n}</i></button>`).join('')}</div>` : '';
-    main(sw + { ov: () => this.vOverview(), people: () => this.vPeople(), cards: () => this.vCards(), sched: () => this.vSched() }[this.tab]());
+    main(sw + { ov: () => this.vOverview(), people: () => this.vPeople(), cards: () => this.vCards(), sched: () => this.vSched() }[this.tab](), 'a:' + this.tid() + ':' + this.tab);
     hydrate($('#app'), true);
     this.tick();
   },
