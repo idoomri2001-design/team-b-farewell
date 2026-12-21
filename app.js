@@ -266,8 +266,74 @@ function setHeader(eyebrow, title, chips) {
   $('#eyebrow').textContent = eyebrow || '';
   $('#title').textContent = title || ls.get('tbf_title') || APP_NAME;
   document.title = title || ls.get('tbf_title') || APP_NAME;
-  $('#chips').innerHTML = chips || '';
+  $('#chips').innerHTML = chips ? chips + '<button class="chip rfb" data-act="refresh" aria-label="רענון"><span class="ic">↻</span>רענון</button>' : '';
 }
+
+// Refresh: the button in the header, or pulling down from the top of the screen.
+let refreshing = false;
+async function userRefresh(show) {
+  if (refreshing) return false;
+  refreshing = true;
+  const chip = $('.rfb');
+  if (chip) chip.classList.add('on');
+  if (show) show('מרענן…', true);
+  banner('');
+  try {
+    if (IS_ADMIN) { if (A.d) await A.load(true); else location.reload(); }
+    else { if (T.d && TOKEN && API) await T.load(); else location.reload(); }
+  } catch (e) { /* load shows its own message */ }
+  const bad = !!$('#banner').textContent.trim();
+  if (show) show(bad ? 'אין חיבור' : 'עודכן ✓', false, !bad);
+  else toast(bad ? 'אין חיבור כרגע' : 'עודכן ✓', bad);
+  const c2 = $('.rfb');
+  if (c2) c2.classList.remove('on');
+  refreshing = false;
+  return !bad;
+}
+(function pullToRefresh() {
+  const PULL = 64;
+  let y0 = null, dist = 0;
+  const ptr = document.createElement('div');
+  ptr.id = 'ptr';
+  ptr.innerHTML = '<span class="ic">↻</span><span class="tx"></span>';
+  document.body.appendChild(ptr);
+  const show = (d, txt, spin, ok) => {
+    ptr.style.transform = `translate(-50%,${Math.min(d, PULL + 20) - 50}px)`;
+    ptr.style.opacity = Math.min(1, d / PULL);
+    ptr.querySelector('.ic').style.transform = spin ? '' : `rotate(${d * 4}deg)`;
+    ptr.classList.toggle('on', !!spin);
+    ptr.classList.toggle('ok', !!ok);
+    ptr.querySelector('.tx').textContent = txt;
+  };
+  const hide = () => {
+    ptr.style.transition = 'transform .25s, opacity .25s';
+    ptr.style.transform = 'translate(-50%,-60px)';
+    ptr.style.opacity = 0;
+    ptr.classList.remove('on', 'ok');
+    setTimeout(() => { ptr.style.transition = ''; }, 260);
+  };
+  const atTop = () => (window.scrollY || document.documentElement.scrollTop || 0) <= 2;
+  // Not while a sheet (a card being written, settings) is open, or a card is turning over.
+  const can = () => !refreshing && !SHEET && !(T.flipping) && (IS_ADMIN ? !!A.d : !!T.d);
+  document.addEventListener('touchstart', e => {
+    y0 = can() && atTop() && e.touches.length === 1 ? e.touches[0].clientY : null;
+    dist = 0;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    dist = (e.touches[0].clientY - y0) * 0.5;
+    if (dist <= 0 || !atTop()) { dist = 0; return hide(); }
+    show(dist, dist >= PULL ? 'לשחרר לרענון' : 'למשוך לרענון');
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { if (y0 != null) { y0 = null; hide(); } });
+  document.addEventListener('touchend', async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (dist < PULL) return hide();
+    const ok = await userRefresh((txt, spin, good) => show(PULL, txt, spin, good));
+    setTimeout(hide, ok ? 900 : 1800);
+  });
+})();
 // The name under the icon on the home screen, and in the phone's notification settings: the team's.
 function appName() { return (T.d && T.d.team && T.d.team.name) || ls.get('tbf_app') || APP_NAME; }
 function setAppName(name) {
@@ -1522,6 +1588,7 @@ const W = {
 
 const ACT = {
   reload: () => location.reload(),
+  refresh: () => userRefresh(),
   closeSheet: () => closeSheet(),
   tab: b => {
     const app = IS_ADMIN ? A : T;
