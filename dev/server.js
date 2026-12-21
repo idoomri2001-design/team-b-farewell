@@ -10,7 +10,7 @@ const { loadServer } = require('./gas-mock');
 const ROOT = path.join(__dirname, '..');
 const PORT = +process.argv[2] || 8787;
 const LAG = +(process.env.LAG || 150);
-let S = loadServer();
+let S = loadServer({ code: process.env.SERVER_CODE || undefined });
 let clock = null;
 let noApi = false;
 
@@ -41,7 +41,7 @@ http.createServer((req, res) => {
     S.setNow(clock);
     return send(res, 200, JSON.stringify({ now: S.now() }));
   }
-  if (u.pathname === '/__reset') { S = loadServer(); clock = null; return send(res, 200, '{"ok":true}'); }
+  if (u.pathname === '/__reset') { S = loadServer({ code: process.env.SERVER_CODE || undefined }); clock = null; return send(res, 200, '{"ok":true}'); }
   if (u.pathname === '/__data') return send(res, 200, JSON.stringify(S.data()));
   if (u.pathname === '/config.js') return send(res, 200, noApi ? "window.TBF_API = '';" : "window.TBF_API = '/api';", TYPES['.js']);
   let p = decodeURIComponent(u.pathname);

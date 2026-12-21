@@ -1,5 +1,5 @@
 /**
- * צוות ב׳ נפרדים: השרת (Google Apps Script).
+ * נפרדים: השרת (Google Apps Script), לכל הצוותים.
  *
  * הקוד הזה רץ בחשבון הגוגל של המנהל ושומר הכול שם: קובץ נתונים אחד (data.json)
  * ותיקיית מדיה ב-Drive. הקלפים נשלחים לחניך רק אחרי שהגיע זמן הפתיחה שלהם,
@@ -13,6 +13,7 @@
 const APP = 'team-b-farewell';
 const TZ = 'Asia/Jerusalem';
 const DEFAULT_TITLE = 'צוות ב׳ נפרדים';
+const STAFF_TITLE = 'נפרדים';
 const SEED = ['רותם', 'נדב', 'שקד', 'עמית', 'יואב', 'אלון', 'הראל', 'גלעד', 'טליה', 'עידן', 'עומר', 'אסף', 'דורון', 'ליאור', 'יונתן כהן', 'מתן לוי'];
 const LIMITS = { text: 8000, letter: 8000, reply: 400, photos: 3, upload: 10 * 1024 * 1024, name: 40, title: 60 };
 const PHASES = ['setup', 'writing', 'viewing'];
@@ -162,31 +163,68 @@ function mutate_(fn) {
   }
 }
 
+// ---------- the data: teams, people, cards ----------
+//
+// One server holds every team. A team has its own phase, reveal schedule and (optionally) its own
+// admin password for its commander. A trainee belongs to one team and sees only it; staff can be
+// assigned to several teams and write to the trainees of each. The owner's password (d.admin) sees
+// and manages all teams.
+
+function defReveal_(t) { return { base: { count: 0, at: t }, log: [], rule: { auto: true, time: '20:00', days: [0, 1, 2, 3, 4, 5, 6] } }; }
+
+function newTeam_(id, name, title, t) {
+  return { id: id, name: name, title: title || (name + ' נפרדים'), phase: 'setup', admin: null, order: null, reveal: defReveal_(t), notified: 0, created: t };
+}
+
 function fresh_() {
   const t = now_();
   return {
-    v: 1,
-    title: DEFAULT_TITLE,
-    phase: 'setup',
+    v: 2,
     admin: null,
-    people: SEED.map((name, i) => ({ id: 'p' + (i + 1), name: name, role: 'trainee', token: token_(), created: t })),
+    teams: { b: newTeam_('b', 'צוות ב׳', DEFAULT_TITLE, t) },
+    teamOrder: ['b'],
+    people: SEED.map((name, i) => ({ id: 'p' + (i + 1), name: name, role: 'trainee', team: 'b', token: token_(), created: t })),
     cards: [],
     letters: {},
     media: {},
-    order: null,
-    reveal: { base: { count: 0, at: t }, log: [], rule: { auto: true, time: '20:00', days: [0, 1, 2, 3, 4, 5, 6] } },
     created: t,
     updated: t
   };
 }
 
+// Data from before teams (one course) becomes team ב׳, with the same people, links, cards and schedule.
 function migrate_(d) {
+  const t = now_();
   d.people = d.people || [];
   d.cards = d.cards || [];
   d.letters = d.letters || {};
   d.media = d.media || {};
-  d.reveal = d.reveal || { base: { count: 0, at: now_() }, log: [], rule: { auto: true, time: '20:00', days: [0, 1, 2, 3, 4, 5, 6] } };
-  if (PHASES.indexOf(d.phase) < 0) d.phase = 'setup';
+  if (!d.teams) {
+    const T = newTeam_('b', 'צוות ב׳', d.title || DEFAULT_TITLE, d.created || t);
+    T.phase = PHASES.indexOf(d.phase) >= 0 ? d.phase : 'setup';
+    T.order = d.order || null;
+    if (d.reveal) T.reveal = d.reveal;
+    T.notified = (d.push && d.push.notified) || 0;
+    d.teams = { b: T };
+    d.teamOrder = ['b'];
+    d.people.forEach(p => { if (p.role === 'staff') p.teams = ['b']; else p.team = 'b'; });
+    delete d.title; delete d.phase; delete d.order; delete d.reveal;
+    if (d.push) delete d.push.notified;
+    d.v = 2;
+  }
+  d.teamOrder = (d.teamOrder || []).filter((id, i, a) => d.teams[id] && a.indexOf(id) === i);
+  Object.keys(d.teams).forEach(id => {
+    const T = d.teams[id];
+    if (d.teamOrder.indexOf(id) < 0) d.teamOrder.push(id);
+    T.id = id;
+    if (PHASES.indexOf(T.phase) < 0) T.phase = 'setup';
+    T.reveal = T.reveal || defReveal_(t);
+  });
+  const first = d.teamOrder[0];
+  d.people.forEach(p => {
+    if (p.role === 'staff') { p.teams = (p.teams || []).filter((x, i, a) => d.teams[x] && a.indexOf(x) === i); delete p.team; }
+    else { if (!d.teams[p.team]) p.team = first; delete p.teams; }
+  });
   return d;
 }
 
@@ -200,7 +238,14 @@ function clean_(s, max) {
 }
 
 function person_(d, id) { return d.people.find(p => p.id === id) || null; }
-function trainees_(d) { return d.people.filter(p => p.role === 'trainee' && !p.removed); }
+function team_(d, id) { return (id && Object.prototype.hasOwnProperty.call(d.teams, id) && d.teams[id]) || null; }
+// The teams a person belongs to: a trainee's one team, or the teams a staff member was given.
+function teamsOf_(d, p) { return p.role === 'staff' ? (p.teams || []).filter(x => team_(d, x)) : (team_(d, p.team) ? [p.team] : []); }
+function inTeam_(p, tid) { return p.role === 'staff' ? (p.teams || []).indexOf(tid) >= 0 : p.team === tid; }
+function trainees_(d, tid) { return d.people.filter(p => p.role === 'trainee' && !p.removed && (tid == null || p.team === tid)); }
+function members_(d, tid) { return d.people.filter(p => !p.removed && inTeam_(p, tid)); }
+function canWrite_(d, me) { return teamsOf_(d, me).some(id => d.teams[id].phase === 'writing'); }
+function cardTeam_(d, c) { const to = person_(d, c.to); return to ? to.team : null; }
 
 function shuffle_(a) {
   for (let i = a.length - 1; i > 0; i--) {
@@ -261,21 +306,21 @@ function moments_(rule, a, b, max) {
   return res;
 }
 
-// ---------- the reveal: how many cards are open for everyone right now ----------
+// ---------- the reveal: how many cards are open for everyone in a team right now ----------
 
-function maxLen_(d) {
-  if (!d.order) return 0;
+function maxLen_(T) {
+  if (!T.order) return 0;
   let n = 0;
-  Object.keys(d.order).forEach(k => { n = Math.max(n, d.order[k].length); });
+  Object.keys(T.order).forEach(k => { n = Math.max(n, T.order[k].length); });
   return n;
 }
 
-// count: how many cards each trainee has open (the same for everyone; a trainee with fewer cards just finishes earlier).
-function revealState_(d, t) {
-  const R = d.reveal, N = maxLen_(d);
+// count: how many cards each trainee of the team has open (the same for everyone; a trainee with fewer cards just finishes earlier).
+function revealState_(T, t) {
+  const R = T.reveal, N = maxLen_(T);
   let count = Math.min(R.base.count, N);
   const times = R.log.slice(0, count);
-  const viewing = d.phase === 'viewing';
+  const viewing = T.phase === 'viewing';
   if (viewing && R.rule.auto && count < N) {
     moments_(R.rule, R.base.at, t, N - count).forEach(x => { count++; times.push(x); });
   }
@@ -287,14 +332,14 @@ function revealState_(d, t) {
   return { count: count, times: times, N: N, next: next, projection: projection };
 }
 
-function rebase_(d, rs, t) {
-  d.reveal.base = { count: rs.count, at: t };
-  d.reveal.log = rs.times.slice(0, rs.count);
+function rebase_(T, rs, t) {
+  T.reveal.base = { count: rs.count, at: t };
+  T.reveal.log = rs.times.slice(0, rs.count);
 }
 
 // The ids open for one trainee, in order ('L' is the letter to self).
-function openFor_(d, pid, rs) {
-  const ord = (d.order && d.order[pid]) || [];
+function openFor_(T, pid, rs) {
+  const ord = (T.order && T.order[pid]) || [];
   return ord.slice(0, Math.min(rs.count, ord.length));
 }
 
@@ -328,7 +373,7 @@ function route_(q) {
     });
     case 'media': return media_(d0, me0, String(q.id || ''));
     case 'up': {
-      if (d0.phase !== 'writing') fail_('closed');
+      if (!canWrite_(d0, me0)) fail_('closed');
       const u = storeUpload_(me0, q);
       try { return mutate_(d => registerUpload_(d, person_(d, me0.id), u)); }
       catch (err) { try { u.file.setTrashed(true); } catch (e2) { /* already gone */ } throw err; }
@@ -353,36 +398,48 @@ function mine_(d, c) {
   };
 }
 
+// A trainee sees only their own team. Staff see the trainees of the teams they were given; their
+// phase is 'writing' while any of those teams is writing.
 function view_(d, me) {
   const t = now_();
+  const tids = teamsOf_(d, me);
+  const trainee = me.role === 'trainee';
+  const T = trainee ? team_(d, me.team) : (tids.length === 1 ? d.teams[tids[0]] : null);
+  const phases = tids.map(id => d.teams[id].phase);
+  const phase = trainee ? (T ? T.phase : 'setup')
+    : phases.indexOf('writing') >= 0 ? 'writing' : phases.indexOf('viewing') >= 0 ? 'viewing' : 'setup';
   const res = {
-    ok: true, now: t, title: d.title || DEFAULT_TITLE, phase: d.phase,
+    ok: true, now: t, title: T ? (T.title || DEFAULT_TITLE) : STAFF_TITLE, phase: phase,
+    team: T ? { id: T.id, name: T.name } : null,
     me: { id: me.id, name: me.name, role: me.role },
     push: { n: ((push_(d).subs[me.id]) || []).length }
   };
-  if (d.phase === 'setup') return res;
+  if (!trainee) res.teams = tids.map(id => ({ id: id, name: d.teams[id].name, phase: d.teams[id].phase }));
+  if (phase === 'setup') return res;
 
-  res.people = trainees_(d).filter(p => p.id !== me.id).map(p => ({ id: p.id, name: p.name }));
+  const live = tids.filter(id => d.teams[id].phase !== 'setup');
+  res.people = d.people.filter(p => p.role === 'trainee' && !p.removed && p.id !== me.id && live.indexOf(p.team) >= 0)
+    .map(p => ({ id: p.id, name: p.name, team: p.team, open: d.teams[p.team].phase === 'writing' }));
   res.names = {};
-  d.people.forEach(p => { res.names[p.id] = p.name; });
+  const name = p => { if (p) res.names[p.id] = p.name; };
+  d.people.forEach(p => { if (tids.some(id => inTeam_(p, id))) name(p); });
+  d.cards.forEach(c => { if (c.to === me.id) name(person_(d, c.from)); if (c.from === me.id) name(person_(d, c.to)); });
   res.written = d.cards.filter(c => c.from === me.id).map(c => mine_(d, c));
 
+  if (!trainee) return res;
   const toMe = d.cards.filter(c => c.to === me.id && !c.hidden);
 
-  if (d.phase === 'writing') {
-    if (me.role === 'trainee') {
-      res.sealed = toMe.length;
-      const L = d.letters[me.id];
-      res.letter = { text: (L && L.text) || '', updated: (L && L.updated) || null };
-    }
+  if (phase === 'writing') {
+    res.sealed = toMe.length;
+    const L = d.letters[me.id];
+    res.letter = { text: (L && L.text) || '', updated: (L && L.updated) || null };
     return res;
   }
 
   // viewing
-  if (me.role !== 'trainee') return res;
-  const rs = revealState_(d, t);
-  const ord = (d.order && d.order[me.id]) || [];
-  const open = openFor_(d, me.id, rs);
+  const rs = revealState_(T, t);
+  const ord = (T.order && T.order[me.id]) || [];
+  const open = openFor_(T, me.id, rs);
   const cards = [];
   open.forEach((id, i) => {
     const at = rs.times[i] || null;
@@ -412,7 +469,7 @@ function view_(d, me) {
     remaining: rest.length,
     total: cards.length + rest.length,
     next: next,
-    auto: !!d.reveal.rule.auto,
+    auto: !!T.reveal.rule.auto,
     started: rs.times[0] || null,
     hasLetter: ord.indexOf('L') >= 0
   };
@@ -437,7 +494,7 @@ function storeUpload_(me, q) {
 }
 
 function registerUpload_(d, me, u) {
-  if (d.phase !== 'writing') fail_('closed');
+  if (!canWrite_(d, me)) fail_('closed');
   d.media[u.id] = { owner: me.id, mime: u.mime, kind: u.kind, size: u.size, created: now_() };
   return { ok: true, id: u.id };
 }
@@ -454,10 +511,14 @@ function trash_(d, ids) {
   });
 }
 
+// A card goes only to a trainee of one of the writer's teams, while that team is writing.
 function saveCard_(d, me, q) {
-  if (d.phase !== 'writing') fail_('closed');
   const to = person_(d, String(q.to || ''));
-  if (!to || to.removed || to.role !== 'trainee' || to.id === me.id) fail_('bad_target');
+  if (!to || to.removed || to.role !== 'trainee' || to.id === me.id || teamsOf_(d, me).indexOf(to.team) < 0) {
+    if (!canWrite_(d, me)) fail_('closed');
+    fail_('bad_target');
+  }
+  if (d.teams[to.team].phase !== 'writing') fail_('closed');
   const text = clean_(q.text, LIMITS.text);
   const photos = (Array.isArray(q.photos) ? q.photos : []).map(String)
     .filter((id, i, a) => a.indexOf(id) === i && ownMedia_(d, me, id, 'photo')).slice(0, LIMITS.photos);
@@ -482,18 +543,19 @@ function saveCard_(d, me, q) {
 }
 
 function deleteCard_(d, me, q) {
-  if (d.phase !== 'writing') fail_('closed');
   const i = d.cards.findIndex(x => x.from === me.id && x.to === String(q.to || ''));
-  if (i < 0) return { ok: true };
-  const c = d.cards[i];
+  if (i < 0) { if (!canWrite_(d, me)) fail_('closed'); return { ok: true }; }
+  const c = d.cards[i], T = team_(d, cardTeam_(d, c));
+  if (!T || T.phase !== 'writing') fail_('closed');
   trash_(d, (c.photos || []).concat(c.audio ? [c.audio] : []));
   d.cards.splice(i, 1);
   return { ok: true };
 }
 
 function saveLetter_(d, me, q) {
-  if (d.phase !== 'writing') fail_('closed');
   if (me.role !== 'trainee') fail_('not_trainee');
+  const T = team_(d, me.team);
+  if (!T || T.phase !== 'writing') fail_('closed');
   const text = clean_(q.text, LIMITS.letter);
   if (!text) { delete d.letters[me.id]; return { ok: true, letter: { text: '', updated: null } }; }
   const t = now_();
@@ -503,11 +565,17 @@ function saveLetter_(d, me, q) {
 
 // ---------- viewing ----------
 
+function viewingTeam_(d, me) {
+  const T = me.role === 'trainee' ? team_(d, me.team) : null;
+  if (!T || T.phase !== 'viewing') fail_('closed');
+  return T;
+}
+
 function markOpened_(d, me, q) {
-  if (d.phase !== 'viewing') fail_('closed');
+  const T = viewingTeam_(d, me);
   const id = String(q.id || '');
-  const rs = revealState_(d, now_());
-  if (openFor_(d, me.id, rs).indexOf(id) < 0) fail_('not_open');
+  const rs = revealState_(T, now_());
+  if (openFor_(T, me.id, rs).indexOf(id) < 0) fail_('not_open');
   if (id === 'L') {
     const L = d.letters[me.id];
     if (L && !L.opened) L.opened = now_();
@@ -519,11 +587,11 @@ function markOpened_(d, me, q) {
 }
 
 function heart_(d, me, q) {
-  if (d.phase !== 'viewing') fail_('closed');
+  const T = viewingTeam_(d, me);
   const c = cardById_(d, String(q.id || ''));
   if (!c || c.to !== me.id || c.hidden) fail_('not_found');
-  const rs = revealState_(d, now_());
-  if (openFor_(d, me.id, rs).indexOf(c.id) < 0) fail_('not_open');
+  const rs = revealState_(T, now_());
+  if (openFor_(T, me.id, rs).indexOf(c.id) < 0) fail_('not_open');
   if (q.heart != null) c.heart = !!q.heart;
   if (q.reply != null) { c.reply = clean_(q.reply, LIMITS.reply); c.replied = c.reply ? now_() : null; }
   return { ok: true, heart: c.heart, reply: c.reply };
@@ -534,8 +602,9 @@ function media_(d, me, id) {
   const m = d.media[id];
   if (!m) fail_('not_found');
   let ok = m.owner === me.id;
-  if (!ok && d.phase === 'viewing' && me.role === 'trainee') {
-    const open = openFor_(d, me.id, revealState_(d, now_()));
+  const T = me.role === 'trainee' ? team_(d, me.team) : null;
+  if (!ok && T && T.phase === 'viewing') {
+    const open = openFor_(T, me.id, revealState_(T, now_()));
     ok = d.cards.some(c => c.to === me.id && !c.hidden && open.indexOf(c.id) >= 0 && ((c.photos || []).indexOf(id) >= 0 || c.audio === id));
   }
   if (!ok) fail_('forbidden');
@@ -548,171 +617,300 @@ function mediaOut_(id, m) {
 }
 
 // ---------- admin ----------
+//
+// Two kinds of password: the owner's (d.admin), which manages every team, and one per team
+// (T.admin), set by the owner for that team's commander, which manages only that team. Every
+// password is different, so a password alone says who is asking.
 
 function hashPw_(pw, salt) {
   const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + pw, Utilities.Charset.UTF_8);
   return Utilities.base64Encode(bytes);
+}
+function pwRec_(pw) { const salt = Utilities.getUuid(); return { salt: salt, hash: hashPw_(pw, salt) }; }
+function pwIs_(rec, pw) { return !!(rec && rec.hash && hashPw_(pw, rec.salt) === rec.hash); }
+
+function auth_(d, pw) {
+  if (pwIs_(d.admin, pw)) return { sup: true };
+  for (let i = 0; i < d.teamOrder.length; i++) {
+    if (pwIs_(d.teams[d.teamOrder[i]].admin, pw)) return { sup: false, team: d.teamOrder[i] };
+  }
+  return null;
+}
+
+// A new password must not be one that already opens something else. except: 'sup' or a team id.
+function newPw_(d, pw, except) {
+  pw = String(pw || '');
+  if (pw.length < 4) fail_('short');
+  if (except !== 'sup' && pwIs_(d.admin, pw)) fail_('pw_taken');
+  d.teamOrder.forEach(id => { if (id !== except && pwIs_(d.teams[id].admin, pw)) fail_('pw_taken'); });
+  return pwRec_(pw);
 }
 
 function admin_(a, q) {
   if (a === 'adm.claim') {
     return mutate_(d => {
       if (d.admin) fail_('exists');
-      const pw = String(q.pw || '');
-      if (pw.length < 4) fail_('short');
-      const salt = Utilities.getUuid();
-      d.admin = { salt: salt, hash: hashPw_(pw, salt) };
-      return adminView_(d);
+      d.admin = newPw_(d, q.pw, 'sup');
+      return adminView_(d, { sup: true }, d.teamOrder[0]);
     });
   }
   const d0 = load_();
-  if (!d0.admin) return { ok: false, error: 'no_admin' };
-  if (hashPw_(String(q.pw || ''), d0.admin.salt) !== d0.admin.hash) {
+  const au = auth_(d0, String(q.pw || ''));
+  if (!au) {
+    if (!d0.admin) return { ok: false, error: 'no_admin' };
     Utilities.sleep(1000);                       // slows down anyone trying passwords one after another
     fail_('unauthorized');
   }
+  // The team this request is about: a commander's own team; the owner picks any (the first by default).
+  const tid = au.sup ? (team_(d0, String(q.team || '')) ? String(q.team) : d0.teamOrder[0]) : au.team;
+  const T = d => team_(d, tid) || fail_('not_found');
+  const view = d => adminView_(d, au, team_(d, tid) ? tid : d.teamOrder[0]);
+  if (a.indexOf('adm.team.') === 0 && !au.sup) fail_('forbidden');
 
   switch (a) {
-    case 'adm': return adminView_(d0);
+    case 'adm': return view(d0);
     case 'adm.media': {
       const id = String(q.id || ''), m = d0.media[id];
       if (!m) fail_('not_found');
+      if (!au.sup && !mediaInTeam_(d0, id, m, tid)) fail_('forbidden');
       return mediaOut_(id, m);
     }
-    case 'adm.phase': return mutate_(d => { setPhase_(d, String(q.phase || '')); return adminView_(d); });
-    case 'adm.rule': return mutate_(d => { setRule_(d, q); return adminView_(d); });
-    case 'adm.open': return mutate_(d => { openNow_(d); revealNews_(d); return adminView_(d); });
+    case 'adm.phase': return mutate_(d => { setPhase_(d, T(d), String(q.phase || '')); return view(d); });
+    case 'adm.rule': return mutate_(d => { setRule_(T(d), q); return view(d); });
+    case 'adm.open': return mutate_(d => { openNow_(T(d)); revealNews_(d, T(d)); return view(d); });
     case 'adm.push': return mutate_(d => {
-      const title = clean_(q.title, 80) || (d.title || DEFAULT_TITLE), body = clean_(q.body, 300);
+      const title = clean_(q.title, 80) || (T(d).title || DEFAULT_TITLE), body = clean_(q.body, 300);
       if (!body) fail_('empty');
-      const to = q.to === 'trainees' ? trainees_(d) : d.people.filter(p => !p.removed);
+      const to = q.to === 'trainees' ? trainees_(d, tid) : members_(d, tid);
       to.forEach(p => queue_(d, p.id, title, body));
-      const v = adminView_(d);
+      const v = view(d);
       v.sent = to.filter(p => (push_(d).subs[p.id] || []).length).length;
       return v;
     });
-    case 'adm.person': return mutate_(d => { upsertPerson_(d, q); return adminView_(d); });
-    case 'adm.remove': return mutate_(d => { removePerson_(d, q); return adminView_(d); });
-    case 'adm.token': return mutate_(d => { const p = person_(d, String(q.id || '')); if (!p) fail_('not_found'); p.token = token_(); return adminView_(d); });
-    case 'adm.hide': return mutate_(d => { const c = cardById_(d, String(q.id || '')); if (!c) fail_('not_found'); c.hidden = !!q.hidden; return adminView_(d); });
-    case 'adm.title': return mutate_(d => { d.title = clean_(q.title, LIMITS.title) || DEFAULT_TITLE; return adminView_(d); });
+    case 'adm.person': return mutate_(d => { upsertPerson_(d, q, au, T(d)); return view(d); });
+    case 'adm.people': return mutate_(d => {
+      const role = q.role === 'staff' ? 'staff' : 'trainee';
+      const have = {};
+      members_(d, tid).forEach(p => { have[p.name] = true; });
+      const names = String(q.names || '').split(/[\n,،]+/).map(s => clean_(s, LIMITS.name)).filter((s, i, a) => s && a.indexOf(s) === i && !have[s]).slice(0, 80);
+      if (!names.length) fail_('no_name');
+      names.forEach(name => upsertPerson_(d, { name: name, role: role }, au, T(d)));
+      const v = view(d);
+      v.added = names.length;
+      return v;
+    });
+    case 'adm.remove': return mutate_(d => { removePerson_(d, q, au, T(d)); return view(d); });
+    case 'adm.token': return mutate_(d => {
+      const p = scopedPerson_(d, String(q.id || ''), au, tid);
+      if (!au.sup && p.role === 'staff' && (p.teams || []).length > 1) fail_('shared');
+      p.token = token_();
+      return view(d);
+    });
+    case 'adm.hide': return mutate_(d => {
+      const c = cardById_(d, String(q.id || ''));
+      if (!c || cardTeam_(d, c) !== tid) fail_('not_found');
+      c.hidden = !!q.hidden;
+      return view(d);
+    });
+    case 'adm.title': return mutate_(d => { const X = T(d); X.title = clean_(q.title, LIMITS.title) || (X.name + ' נפרדים'); return view(d); });
     case 'adm.pw': return mutate_(d => {
-      const pw = String(q.next || '');
-      if (pw.length < 4) fail_('short');
-      const salt = Utilities.getUuid();
-      d.admin = { salt: salt, hash: hashPw_(pw, salt) };
-      return adminView_(d);
+      if (au.sup) d.admin = newPw_(d, q.next, 'sup');
+      else T(d).admin = newPw_(d, q.next, tid);
+      return view(d);
+    });
+
+    // the owner only: teams
+    case 'adm.team.add': return mutate_(d => {
+      const name = clean_(q.name, LIMITS.name);
+      if (!name) fail_('no_name');
+      if (d.teamOrder.some(id => d.teams[id].name === name)) fail_('exists');
+      const letters = 'abcdefghijklmnopqrstuvwxyz';
+      let id = '';
+      for (let i = 0; i < letters.length && !id; i++) if (!team_(d, letters[i])) id = letters[i];
+      if (!id) id = newId_('t');
+      d.teams[id] = newTeam_(id, name, clean_(q.title, LIMITS.title), now_());
+      d.teamOrder.push(id);
+      return adminView_(d, au, id);
+    });
+    case 'adm.team.edit': return mutate_(d => {
+      const X = T(d), name = clean_(q.name, LIMITS.name);
+      if (name) {
+        if (d.teamOrder.some(id => id !== tid && d.teams[id].name === name)) fail_('exists');
+        X.name = name;
+      }
+      return view(d);
+    });
+    case 'adm.team.pw': return mutate_(d => {
+      const X = T(d);
+      X.admin = q.clear ? null : newPw_(d, q.next, tid);
+      return view(d);
+    });
+    case 'adm.team.del': return mutate_(d => {
+      if (d.teamOrder.length < 2) fail_('last_team');
+      if (d.people.some(p => p.role === 'trainee' && p.team === tid) || d.cards.some(c => cardTeam_(d, c) === tid)) fail_('not_empty', 'יש בצוות הזה חניכים. מסירים אותם קודם.');
+      delete d.teams[tid];
+      d.teamOrder = d.teamOrder.filter(id => id !== tid);
+      d.people.forEach(p => { if (p.role === 'staff') p.teams = (p.teams || []).filter(x => x !== tid); });
+      return adminView_(d, au, d.teamOrder[0]);
     });
     default: fail_('bad_action');
   }
 }
 
-function adminView_(d) {
+// Whom an admin may manage while looking at team tid: its members; the owner also any staff member.
+function scopedPerson_(d, id, au, tid) {
+  const p = person_(d, id);
+  if (!p || !(inTeam_(p, tid) || (au.sup && p.role === 'staff'))) fail_('not_found');
+  return p;
+}
+
+function mediaInTeam_(d, id, m, tid) {
+  const owner = person_(d, m.owner);
+  if (owner && inTeam_(owner, tid)) return true;
+  return d.cards.some(c => ((c.photos || []).indexOf(id) >= 0 || c.audio === id) && cardTeam_(d, c) === tid);
+}
+
+function adminView_(d, au, tid) {
   const t = now_();
-  const rs = revealState_(d, t);
+  const T = d.teams[tid];
+  const rs = revealState_(T, t);
   const per = {};
-  trainees_(d).forEach(p => {
-    const ord = (d.order && d.order[p.id]) || [];
+  trainees_(d, tid).forEach(p => {
+    const ord = (T.order && T.order[p.id]) || [];
     per[p.id] = { total: ord.length, open: Math.min(rs.count, ord.length) };
   });
   const letters = {};
-  Object.keys(d.letters).forEach(k => {
-    const L = d.letters[k];
+  d.people.forEach(p => {
+    const L = d.letters[p.id];
     // The letter to self is private: the admin sees only that it exists.
-    if (L && String(L.text || '').trim()) letters[k] = { has: true, updated: L.updated || null, opened: L.opened || null };
+    if (p.role === 'trainee' && p.team === tid && L && String(L.text || '').trim()) letters[p.id] = { has: true, updated: L.updated || null, opened: L.opened || null };
   });
+  const cards = d.cards.filter(c => cardTeam_(d, c) === tid);
+  const people = d.people.filter(p => inTeam_(p, tid) || (au.sup && p.role === 'staff'));
+  const names = {};
+  cards.forEach(c => { const w = person_(d, c.from); if (w) names[w.id] = w.name; });
   let folderUrl = '';
-  try { folderUrl = rootFolder_().getUrl(); } catch (err) { /* no url */ }
+  if (au.sup) { try { folderUrl = rootFolder_().getUrl(); } catch (err) { /* no url */ } }
+  const subs = push_(d).subs;
   return {
-    ok: true, now: t, title: d.title || DEFAULT_TITLE, phase: d.phase,
-    people: d.people.map(p => ({ id: p.id, name: p.name, role: p.role, token: p.token, removed: !!p.removed })),
-    cards: d.cards.map(c => ({
+    ok: true, now: t, title: T.title || DEFAULT_TITLE, phase: T.phase,
+    scope: { sup: !!au.sup, team: tid },
+    teams: (au.sup ? d.teamOrder : [tid]).map(id => {
+      const X = d.teams[id];
+      return { id: id, name: X.name, title: X.title, phase: X.phase, pw: !!X.admin, n: trainees_(d, id).length };
+    }),
+    people: people.map(p => ({
+      id: p.id, name: p.name, role: p.role, token: p.token, removed: !!p.removed,
+      team: p.role === 'trainee' ? p.team : null, teams: p.role === 'staff' ? (p.teams || []) : null
+    })),
+    names: names,
+    cards: cards.map(c => ({
       id: c.id, from: c.from, to: c.to, text: c.text, photos: c.photos || [], audio: c.audio || null, audioDur: c.audioDur || null,
       created: c.created, updated: c.updated, hidden: !!c.hidden, opened: c.opened || null, heart: !!c.heart, reply: c.reply || ''
     })),
     letters: letters,
-    order: d.order || null,
-    reveal: { count: rs.count, N: rs.N, times: rs.times, next: rs.next, projection: rs.projection, rule: d.reveal.rule, per: per },
-    push: { on: Object.keys(push_(d).subs).filter(k => push_(d).subs[k].length), ready: !!EC_ },
+    order: T.order || null,
+    reveal: { count: rs.count, N: rs.N, times: rs.times, next: rs.next, projection: rs.projection, rule: T.reveal.rule, per: per },
+    push: { on: Object.keys(subs).filter(k => subs[k].length && people.some(p => p.id === k)), ready: !!EC_ },
     folderUrl: folderUrl
   };
 }
 
-function setPhase_(d, phase) {
+function setPhase_(d, T, phase) {
   if (PHASES.indexOf(phase) < 0) fail_('bad_phase');
-  if (phase === d.phase) return;
+  if (phase === T.phase) return;
   const t = now_();
-  if (d.phase === 'viewing') {
-    const rs = revealState_(d, t);
+  if (T.phase === 'viewing') {
+    const rs = revealState_(T, t);
     if (rs.count > 0) fail_('started', 'כבר נפתחו קלפים, אי אפשר לחזור אחורה');
-    d.order = null;
+    T.order = null;
   }
   if (phase === 'viewing') {
     const o = {};
-    trainees_(d).forEach(p => {
+    trainees_(d, T.id).forEach(p => {
       const ids = shuffle_(d.cards.filter(c => c.to === p.id && !c.hidden).map(c => c.id));
       if (hasLetter_(d, p.id)) ids.push('L');
       o[p.id] = ids;
     });
-    d.order = o;
-    d.reveal.base = { count: 0, at: t };
-    d.reveal.log = [];
+    T.order = o;
+    T.reveal.base = { count: 0, at: t };
+    T.reveal.log = [];
   }
-  d.phase = phase;
-  push_(d).notified = 0;
+  T.phase = phase;
+  T.notified = 0;
   if (phase === 'writing') {
-    d.people.filter(p => !p.removed).forEach(p => queue_(d, p.id, 'הכתיבה נפתחה ✍️', 'אפשר לכתוב עכשיו קלף לכל אחד מהצוות.'));
+    members_(d, T.id).forEach(p => queue_(d, p.id, 'הכתיבה נפתחה ✍️',
+      p.role === 'staff' ? 'אפשר לכתוב עכשיו קלף לכל חניך ב' + T.name + '.' : 'אפשר לכתוב עכשיו קלף לכל אחד מהצוות.'));
   }
   if (phase === 'viewing') {
-    const rs = revealState_(d, t), at = rs.next ? ' הראשון ייפתח ' + whenHe_(rs.next) + '.' : '';
-    trainees_(d).forEach(p => { if (((d.order || {})[p.id] || []).length) queue_(d, p.id, 'הכתיבה נסגרה 🔒', 'הקלפים שלך חתומים ומחכים.' + at); });
+    const rs = revealState_(T, t), at = rs.next ? ' הראשון ייפתח ' + whenHe_(rs.next) + '.' : '';
+    trainees_(d, T.id).forEach(p => { if (((T.order || {})[p.id] || []).length) queue_(d, p.id, 'הכתיבה נסגרה 🔒', 'הקלפים שלך חתומים ומחכים.' + at); });
   }
 }
 
-function setRule_(d, q) {
+function setRule_(T, q) {
   const t = now_();
-  const rs = revealState_(d, t);
+  const rs = revealState_(T, t);
   const tm = parseTime_(q.time);
   const days = (Array.isArray(q.days) ? q.days : []).map(Number).filter((x, i, a) => x >= 0 && x <= 6 && a.indexOf(x) === i).sort();
   if (!tm) fail_('bad_time');
-  rebase_(d, rs, t);
-  d.reveal.rule = { auto: !!q.auto, time: (tm.hh < 10 ? '0' : '') + tm.hh + ':' + (tm.mm < 10 ? '0' : '') + tm.mm, days: days };
+  rebase_(T, rs, t);
+  T.reveal.rule = { auto: !!q.auto, time: (tm.hh < 10 ? '0' : '') + tm.hh + ':' + (tm.mm < 10 ? '0' : '') + tm.mm, days: days };
 }
 
-function openNow_(d) {
-  if (d.phase !== 'viewing') fail_('closed');
+function openNow_(T) {
+  if (T.phase !== 'viewing') fail_('closed');
   const t = now_();
-  const rs = revealState_(d, t);
+  const rs = revealState_(T, t);
   if (rs.count >= rs.N) fail_('done', 'כל הקלפים כבר נפתחו');
   rs.count += 1;
   rs.times = rs.times.concat([t]);
-  rebase_(d, rs, t);
+  rebase_(T, rs, t);
 }
 
-function upsertPerson_(d, q) {
+// The owner may give a staff member any teams (q.teams); a commander's new staff belong to their team.
+function staffTeams_(d, q, au, T) {
+  if (!au.sup || !Array.isArray(q.teams)) return null;
+  return q.teams.map(String).filter((x, i, a) => team_(d, x) && a.indexOf(x) === i);
+}
+
+function upsertPerson_(d, q, au, T) {
   const name = clean_(q.name, LIMITS.name);
   if (!name) fail_('no_name');
   const role = q.role === 'staff' ? 'staff' : 'trainee';
+  const given = staffTeams_(d, q, au, T);
   if (q.id) {
-    const p = person_(d, String(q.id));
-    if (!p) fail_('not_found');
-    if (p.role !== role && d.phase === 'viewing') fail_('started', 'אי אפשר לשנות תפקיד בשלב הפתיחה');
+    const p = scopedPerson_(d, String(q.id), au, T.id);
+    if (p.role !== role) {
+      const from = p.role === 'trainee' ? team_(d, p.team) : null;
+      if ((from && from.phase === 'viewing') || (role === 'trainee' && T.phase === 'viewing')) fail_('started', 'אי אפשר לשנות תפקיד בשלב הפתיחה');
+      if (p.role === 'staff' && !au.sup && (p.teams || []).some(x => x !== T.id)) fail_('shared');
+      if (role === 'trainee') { p.team = T.id; delete p.teams; }
+      else { p.teams = [p.team || T.id]; delete p.team; }
+    }
     p.name = name;
     p.role = role;
+    if (role === 'staff' && given) p.teams = given;
     return p;
   }
-  if (d.phase === 'viewing' && role === 'trainee') fail_('started', 'אי אפשר להוסיף חניך בשלב הפתיחה');
+  if (T.phase === 'viewing' && role === 'trainee') fail_('started', 'אי אפשר להוסיף חניך בשלב הפתיחה');
   let n = d.people.length + 1;
   while (person_(d, 'p' + n)) n++;
   const p = { id: 'p' + n, name: name, role: role, token: token_(), created: now_() };
+  if (role === 'trainee') p.team = T.id;
+  else p.teams = given && given.length ? given : [T.id];
   d.people.push(p);
   return p;
 }
 
-function removePerson_(d, q) {
-  const p = person_(d, String(q.id || ''));
-  if (!p) fail_('not_found');
-  if (d.phase === 'viewing' && p.role === 'trainee' && !q.restore) fail_('started', 'אי אפשר להסיר חניך בשלב הפתיחה');
+// A commander who removes a staff member who also writes for other teams only takes them off this team.
+function removePerson_(d, q, au, T) {
+  const p = scopedPerson_(d, String(q.id || ''), au, T.id);
+  if (T.phase === 'viewing' && p.role === 'trainee' && !q.restore) fail_('started', 'אי אפשר להסיר חניך בשלב הפתיחה');
+  if (p.role === 'staff' && !au.sup && (p.teams || []).length > 1) {
+    if (!q.restore) p.teams = p.teams.filter(x => x !== T.id);
+    return;
+  }
   p.removed = !q.restore;
 }
 
@@ -727,7 +925,7 @@ let OUT_ = [];
 const PUSH_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)(:\d+)?\//i;
 
 function push_(d) {
-  if (!d.push) d.push = { subs: {}, msg: {}, notified: 0 };
+  if (!d.push) d.push = { subs: {}, msg: {} };
   d.push.subs = d.push.subs || {};
   d.push.msg = d.push.msg || {};
   return d.push;
@@ -737,7 +935,8 @@ function push_(d) {
 function note_(d, me) {
   const m = push_(d).msg[me.id];
   if (m && now_() - m.at < 3 * 86400000) return { title: m.title, body: m.body };
-  return { title: d.title || DEFAULT_TITLE, body: 'יש משהו חדש בשבילך.' };
+  const T = me.role === 'trainee' ? team_(d, me.team) : null;
+  return { title: T ? (T.title || DEFAULT_TITLE) : STAFF_TITLE, body: 'יש משהו חדש בשבילך.' };
 }
 
 function queue_(d, pid, title, body) {
@@ -766,15 +965,15 @@ function unsubscribe_(d, e) {
   return { ok: true };
 }
 
-// New cards since the last notification: tell each trainee who got one.
-function revealNews_(d) {
-  if (d.phase !== 'viewing') return;
-  const P = push_(d), rs = revealState_(d, now_());
-  const was = Math.min(P.notified || 0, rs.count);
+// New cards in a team since its last notification: tell each trainee who got one.
+function revealNews_(d, T) {
+  if (T.phase !== 'viewing') return;
+  const rs = revealState_(T, now_());
+  const was = Math.min(T.notified || 0, rs.count);
   if (rs.count > was) {
     const sees = (pid, id) => id === 'L' ? hasLetter_(d, pid) : !!(cardById_(d, id) && !cardById_(d, id).hidden);
-    trainees_(d).forEach(p => {
-      const ord = (d.order && d.order[p.id]) || [];
+    trainees_(d, T.id).forEach(p => {
+      const ord = (T.order && T.order[p.id]) || [];
       const fresh = ord.slice(was, Math.min(rs.count, ord.length)).filter(id => sees(p.id, id));
       if (!fresh.length) return;
       const left = ord.slice(rs.count).filter(id => sees(p.id, id)).length;
@@ -783,16 +982,19 @@ function revealNews_(d) {
         left ? (left === 1 ? 'עוד קלף אחד בדרך. ' : 'עוד ' + left + ' בדרך. ') + 'לחיצה לפתיחה.' : 'זה האחרון. לחיצה לפתיחה.');
     });
   }
-  P.notified = rs.count;
+  T.notified = rs.count;
 }
 
-// Runs every few minutes (a time trigger): notices the cards that opened on schedule.
+// Runs every few minutes (a time trigger): notices the cards that opened on schedule, in every team.
 function pushTick() {
   OUT_ = [];
-  const d0 = load_();
-  if (d0.phase !== 'viewing') return;
-  if (revealState_(d0, now_()).count === ((d0.push && d0.push.notified) || 0)) return;
-  mutate_(d => revealNews_(d));
+  const d0 = load_(), t = now_();
+  const due = d0.teamOrder.filter(id => {
+    const T = d0.teams[id];
+    return T.phase === 'viewing' && revealState_(T, t).count !== (T.notified || 0);
+  });
+  if (!due.length) return;
+  mutate_(d => { due.forEach(id => { if (team_(d, id)) revealNews_(d, d.teams[id]); }); });
   flush_();
 }
 

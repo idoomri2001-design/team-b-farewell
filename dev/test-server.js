@@ -247,15 +247,15 @@ test('a slow Drive read never makes a change overwrite the one before it', () =>
   S3.staleReads(3);                              // the next 3 reads still see the file before 'ראשון'
   ok(S3.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
   const d = S3.data();
-  assert.equal(d.title, 'ראשון');                // not lost
-  assert.equal(d.phase, 'writing');
+  assert.equal(d.teams.b.title, 'ראשון');        // not lost
+  assert.equal(d.teams.b.phase, 'writing');
   assert.ok(S3.sleeps() >= 1);
   assert.equal(String(d.rev), S3.props.get('REV'));
   // a backup restored by hand (older rev) is accepted after a short wait instead of blocking forever
   S3.props.set('REV', String(d.rev + 50));
   const before = S3.sleeps();
   ok(S3.call({ a: 'adm.title', pw: PW, title: 'אחרי שחזור' }));
-  assert.equal(S3.data().title, 'אחרי שחזור');
+  assert.equal(S3.data().teams.b.title, 'אחרי שחזור');
   assert.ok(S3.sleeps() - before >= 12);
 });
 
@@ -306,7 +306,7 @@ test('a passing Drive error is retried, and the data file is never replaced', ()
   const id = S8.props.get('DATA_ID'), media = S8.props.get('MEDIA_ID');
   S8.flaky(3);                                   // the next three Drive lookups fail
   ok(S8.call({ a: 'adm.title', pw: PW, title: 'אחרי תקלה' }));
-  assert.equal(S8.data().title, 'אחרי תקלה');
+  assert.equal(S8.data().teams.b.title, 'אחרי תקלה');
   S8.down(true);                                 // Drive stays down for longer than the retries
   err(S8.call({ a: 'adm', pw: PW }), 'server');
   err(S8.call({ a: 'me', t: S8.data().people[0].token }), 'server');
@@ -417,6 +417,235 @@ test('notifications: a valid signed push to each phone, for writing, reveals, te
   err(S10.call({ a: 'adm.push', pw: PW, body: ' ' }), 'empty');
   ok(S10.call({ a: 'push.unsub', t: tk('רותם'), endpoint: FCM }));
   err(S10.call({ a: 'push.test', t: tk('רותם') }), 'no_subs');
+});
+
+// ---------- teams ----------
+
+const V1 = process.env.V1_CODE || require('path').join(__dirname, 'fixtures', 'Code.v1.gs');
+
+test('data from the one-team version becomes team ב׳: same links, cards, schedule and password', () => {
+  const fs = require('fs');
+  if (!fs.existsSync(V1)) { console.log('    (skipped: no old version at ' + V1 + ')'); return; }
+  const O = loadServer({ code: V1 });
+  O.setNow(T0);
+  O.ctx.setupNotifications();
+  let a = ok(O.call({ a: 'adm.claim', pw: PW }));
+  a = ok(O.call({ a: 'adm.person', pw: PW, name: 'המ״פ', role: 'staff' }));
+  const otk = n => a.people.find(p => p.name === n).token, oid = n => a.people.find(p => p.name === n).id;
+  ok(O.call({ a: 'adm.title', pw: PW, title: 'צוות ב׳ נפרדים!' }));
+  ok(O.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  ok(O.call({ a: 'save', t: otk('רותם'), to: oid('נדב'), text: 'לפני' }));
+  ok(O.call({ a: 'save', t: otk('המ״פ'), to: oid('נדב'), text: 'מהמ״פ' }));
+  ok(O.call({ a: 'letter', t: otk('נדב'), text: 'לעצמי' }));
+  ok(O.call({ a: 'push.sub', t: otk('נדב'), sub: { endpoint: 'https://web.push.apple.com/QOLD' } }));
+  ok(O.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  O.setNow(il(2026, 12, 21, 20, 1));
+  O.ctx.pushTick();                                // first card opens and is notified
+  const before = ok(O.call({ a: 'me', t: otk('נדב') }));
+  assert.equal(before.viewing.cards.length, 1);
+
+  // the same data file, read by the new code
+  const N = loadServer();
+  N.setNow(il(2026, 12, 21, 20, 2));
+  N.ctx.doGet();
+  N.files.get(N.props.get('DATA_ID')).buf = Buffer.from(JSON.stringify(O.data()), 'utf8');
+  for (const k of ['VAPID_D', 'VAPID_PUB']) if (O.props.get(k)) N.props.set(k, O.props.get(k));
+  const A2 = ok(N.call({ a: 'adm', pw: PW }));
+  assert.equal(A2.scope.sup, true);
+  assert.deepEqual(A2.teams.map(t => [t.id, t.name, t.phase]), [['b', 'צוות ב׳', 'viewing']]);
+  assert.equal(A2.title, 'צוות ב׳ נפרדים!');
+  assert.equal(A2.people.length, 17);
+  assert.equal(A2.cards.length, 2);
+  assert.equal(A2.reveal.count, 1);
+  const after = ok(N.call({ a: 'me', t: otk('נדב') }));
+  assert.equal(after.title, 'צוות ב׳ נפרדים!');
+  assert.deepEqual(after.viewing.cards.map(c => c.id), before.viewing.cards.map(c => c.id));
+  assert.equal(after.viewing.total, before.viewing.total);
+  assert.equal(after.push.n, 1);
+  assert.equal(ok(N.call({ a: 'me', t: otk('המ״פ') })).me.role, 'staff');
+  // nothing is notified twice after the update; the next card is
+  N.ctx.pushTick();
+  assert.equal(N.fetched.length, 0);
+  N.setNow(il(2026, 12, 22, 20, 1));
+  N.ctx.pushTick();
+  assert.equal(N.fetched.length, 1);
+  const d = N.data();
+  assert.equal(d.v, 2);
+  assert.equal(d.phase, undefined);
+  assert.equal(d.teams.b.notified, 2);
+});
+
+test('teams: each sees only itself; staff write to the teams they were given; commanders manage only theirs', () => {
+  const M = loadServer();
+  M.setNow(T0);
+  let S = ok(M.call({ a: 'adm.claim', pw: PW }));
+  assert.deepEqual(S.teams.map(t => t.id), ['b']);
+  // two more teams
+  S = ok(M.call({ a: 'adm.team.add', pw: PW, name: 'צוות א׳' }));
+  assert.equal(S.scope.team, 'a');
+  assert.equal(S.title, 'צוות א׳ נפרדים');
+  assert.equal(S.people.length, 0);
+  err(M.call({ a: 'adm.team.add', pw: PW, name: 'צוות א׳' }), 'exists');
+  S = ok(M.call({ a: 'adm.people', pw: PW, team: 'a', names: 'אלף1\nאלף2\n\nאלף3, אלף2' }));
+  assert.equal(S.added, 3);
+  S = ok(M.call({ a: 'adm.team.add', pw: PW, name: 'צוות ג׳' }));
+  assert.equal(S.scope.team, 'c');
+  S = ok(M.call({ a: 'adm.people', pw: PW, team: 'c', names: 'גימל1\nגימל2' }));
+  // a staff member for all three teams, and one only for ג׳
+  S = ok(M.call({ a: 'adm.person', pw: PW, team: 'c', name: 'המ״פ', role: 'staff', teams: ['a', 'b', 'c', 'zz'] }));
+  const mp = S.people.find(p => p.name === 'המ״פ');
+  assert.deepEqual(mp.teams, ['a', 'b', 'c']);
+  S = ok(M.call({ a: 'adm.person', pw: PW, team: 'c', name: 'מ״מ ג׳', role: 'staff' }));
+  // commanders' passwords
+  err(M.call({ a: 'adm.team.pw', pw: PW, team: 'a', next: PW }), 'pw_taken');
+  ok(M.call({ a: 'adm.team.pw', pw: PW, team: 'a', next: 'alef-pw' }));
+  err(M.call({ a: 'adm.team.pw', pw: PW, team: 'c', next: 'alef-pw' }), 'pw_taken');
+  S = ok(M.call({ a: 'adm.team.pw', pw: PW, team: 'c', next: 'gimel-pw' }));
+  assert.deepEqual(S.teams.map(t => [t.id, t.pw, t.n]), [['b', false, 16], ['a', true, 3], ['c', true, 2]]);
+
+  const all = M.data().people, P = n => all.find(p => p.name === n);
+  const call = (n, q) => M.call(Object.assign({ t: P(n).token }, q));
+
+  // a commander sees only their team, and the team param can't reach another
+  let CA = ok(M.call({ a: 'adm', pw: 'alef-pw' }));
+  assert.deepEqual(CA.scope, { sup: false, team: 'a' });
+  assert.deepEqual(CA.teams.map(t => t.id), ['a']);
+  assert.equal(CA.folderUrl, '');
+  assert.deepEqual(CA.people.map(p => p.name).sort(), ['אלף1', 'אלף2', 'אלף3', 'המ״פ'].sort());
+  CA = ok(M.call({ a: 'adm', pw: 'alef-pw', team: 'b' }));
+  assert.equal(CA.scope.team, 'a');
+  err(M.call({ a: 'adm.team.add', pw: 'alef-pw', name: 'x' }), 'forbidden');
+  err(M.call({ a: 'adm.team.pw', pw: 'alef-pw', team: 'c', next: 'zzzz' }), 'forbidden');
+  err(M.call({ a: 'adm.token', pw: 'alef-pw', id: P('רותם').id }), 'not_found');
+  err(M.call({ a: 'adm.remove', pw: 'alef-pw', id: P('גימל1').id }), 'not_found');
+  err(M.call({ a: 'adm.person', pw: 'alef-pw', id: P('מ״מ ג׳').id, name: 'x', role: 'staff' }), 'not_found');
+  err(M.call({ a: 'adm.token', pw: 'alef-pw', id: P('המ״פ').id }), 'shared');
+  // the owner's password still works, and is not a commander's
+  err(M.call({ a: 'adm.pw', pw: 'alef-pw', next: 'gimel-pw' }), 'pw_taken');
+
+  // phases are separate: only ב׳ and ג׳ open the writing
+  ok(M.call({ a: 'adm.phase', pw: PW, team: 'b', phase: 'writing' }));
+  ok(M.call({ a: 'adm.phase', pw: 'gimel-pw', phase: 'writing' }));
+  assert.equal(ok(call('אלף1', { a: 'me' })).phase, 'setup');
+  const g = ok(call('רותם', { a: 'me' }));
+  assert.equal(g.phase, 'writing');
+  assert.deepEqual(g.team, { id: 'b', name: 'צוות ב׳' });
+  assert.equal(g.people.length, 15);
+  assert.ok(g.people.every(p => p.team === 'b'));
+  assert.ok(!Object.values(g.names).some(n => /גימל|אלף|מ״מ ג׳/.test(n)));
+  const g1 = ok(call('גימל1', { a: 'me' }));
+  assert.deepEqual(g1.people.map(p => p.name), ['גימל2']);
+  assert.equal(g1.title, 'צוות ג׳ נפרדים');
+  // no writing across teams, even with a known id
+  err(call('רותם', { a: 'save', to: P('גימל1').id, text: 'x' }), 'bad_target');
+  err(call('גימל1', { a: 'save', to: P('רותם').id, text: 'x' }), 'bad_target');
+  err(call('אלף1', { a: 'save', to: P('אלף2').id, text: 'x' }), 'closed');
+  err(call('אלף1', { a: 'letter', text: 'x' }), 'closed');
+  err(call('מ״מ ג׳', { a: 'save', to: P('רותם').id, text: 'x' }), 'bad_target');
+  ok(call('גימל1', { a: 'save', to: P('גימל2').id, text: 'מגימל1' }));
+  ok(call('רותם', { a: 'save', to: P('נדב').id, text: 'מרותם' }));
+
+  // staff of three teams: one list, each trainee with its team and whether it is open
+  const s = ok(call('המ״פ', { a: 'me' }));
+  assert.equal(s.phase, 'writing');
+  assert.deepEqual(s.teams.map(t => [t.id, t.phase]), [['a', 'setup'], ['b', 'writing'], ['c', 'writing']]);
+  assert.equal(s.people.length, 18);              // 16 + 2: team א׳ has not started
+  assert.ok(s.people.every(p => p.open));
+  ok(call('המ״פ', { a: 'save', to: P('גימל2').id, text: 'מהמ״פ לגימל2' }));
+  ok(call('המ״פ', { a: 'save', to: P('נדב').id, text: 'מהמ״פ לנדב' }));
+  err(call('המ״פ', { a: 'save', to: P('אלף1').id, text: 'x' }), 'closed');
+  ok(call('מ״מ ג׳', { a: 'save', to: P('גימל1').id, text: 'ממ״מ' }));
+
+  // a commander sees their team's cards only, and its media only
+  ok(call('גימל1', { a: 'up', kind: 'photo', mime: 'image/jpeg', data: Buffer.from('G').toString('base64') }));
+  ok(call('רותם', { a: 'up', kind: 'photo', mime: 'image/jpeg', data: Buffer.from('B').toString('base64') }));
+  const med = M.data().media, mid = n => Object.keys(med).find(k => med[k].owner === P(n).id);
+  let CG = ok(M.call({ a: 'adm', pw: 'gimel-pw' }));
+  assert.equal(CG.cards.length, 3);
+  assert.ok(CG.cards.every(c => [P('גימל1').id, P('גימל2').id].includes(c.to)));
+  assert.equal(CG.names[P('המ״פ').id], 'המ״פ');
+  ok(M.call({ a: 'adm.media', pw: 'gimel-pw', id: mid('גימל1') }));
+  err(M.call({ a: 'adm.media', pw: 'gimel-pw', id: mid('רותם') }), 'forbidden');
+  ok(M.call({ a: 'adm.media', pw: PW, id: mid('רותם') }));
+  const bCard = M.data().cards.find(c => c.to === P('נדב').id);
+  err(M.call({ a: 'adm.hide', pw: 'gimel-pw', id: bCard.id, hidden: true }), 'not_found');
+
+  // ג׳ closes its writing; ב׳ keeps writing; the staff member still writes to ב׳ but not ג׳
+  M.fetched.length = 0;
+  ok(M.call({ a: 'adm.phase', pw: 'gimel-pw', phase: 'viewing' }));
+  assert.equal(ok(call('רותם', { a: 'me' })).phase, 'writing');
+  const s2 = ok(call('המ״פ', { a: 'me' }));
+  assert.equal(s2.people.find(p => p.name === 'גימל2').open, false);
+  assert.equal(s2.people.find(p => p.name === 'נדב').open, true);
+  err(call('המ״פ', { a: 'save', to: P('גימל2').id, text: 'שינוי' }), 'closed');
+  err(call('המ״פ', { a: 'del', to: P('גימל2').id }), 'closed');
+  ok(call('המ״פ', { a: 'save', to: P('נדב').id, text: 'שינוי' }));
+  assert.equal(ok(call('מ״מ ג׳', { a: 'me' })).phase, 'viewing');
+  err(call('מ״מ ג׳', { a: 'up', kind: 'photo', mime: 'image/jpeg', data: Buffer.from('G').toString('base64') }), 'closed');
+  // ג׳ opens on its own schedule; ב׳ is untouched
+  ok(M.call({ a: 'adm.rule', pw: 'gimel-pw', auto: true, time: '19:00', days: [0, 1, 2, 3, 4, 5, 6] }));
+  assert.equal(M.data().teams.b.reveal.rule.time, '20:00');
+  M.setNow(il(2026, 12, 21, 19, 1));
+  const v1 = ok(call('גימל2', { a: 'me' }));
+  assert.equal(v1.viewing.cards.length, 1);
+  err(call('רותם', { a: 'open', id: 'x' }), 'closed');
+  // a trainee of ב׳ cannot fetch media from ג׳ even when it is open there
+  err(call('רותם', { a: 'media', id: mid('גימל1') }), 'forbidden');
+  // the commander of ג׳ opens a card now: only ג׳ moves
+  ok(M.call({ a: 'adm.open', pw: 'gimel-pw' }));
+  assert.equal(M.data().teams.c.reveal.base.count, 2);
+  assert.equal(M.data().teams.b.reveal.base.count, 0);
+  // removing a shared staff member as a commander only takes them off that team
+  ok(M.call({ a: 'adm.remove', pw: 'alef-pw', id: P('המ״פ').id }));
+  const mp2 = M.data().people.find(p => p.name === 'המ״פ');
+  assert.deepEqual(mp2.teams, ['b', 'c']);
+  assert.equal(!!mp2.removed, false);
+  assert.ok(!ok(M.call({ a: 'adm', pw: 'alef-pw' })).people.some(p => p.name === 'המ״פ'));
+  // the owner can give them back, and sees every team
+  S = ok(M.call({ a: 'adm.person', pw: PW, team: 'b', id: P('המ״פ').id, name: 'המ״פ', role: 'staff', teams: ['a', 'b', 'c'] }));
+  assert.deepEqual(M.data().people.find(p => p.name === 'המ״פ').teams, ['a', 'b', 'c']);
+  // a team with trainees can't be deleted; an empty one can
+  err(M.call({ a: 'adm.team.del', pw: PW, team: 'a' }), 'not_empty');
+  S = ok(M.call({ a: 'adm.team.add', pw: PW, name: 'טעות' }));
+  S = ok(M.call({ a: 'adm.team.del', pw: PW, team: S.scope.team }));
+  assert.deepEqual(S.teams.map(t => t.id), ['b', 'a', 'c']);
+  // renaming
+  S = ok(M.call({ a: 'adm.team.edit', pw: PW, team: 'c', name: 'צוות ג׳ המנצח' }));
+  assert.equal(S.teams.find(t => t.id === 'c').name, 'צוות ג׳ המנצח');
+  // a commander's password can be removed by the owner
+  ok(M.call({ a: 'adm.team.pw', pw: PW, team: 'a', clear: true }));
+  err(M.call({ a: 'adm', pw: 'alef-pw' }), 'unauthorized');
+});
+
+test('teams: notifications follow each team', () => {
+  const M = loadServer();
+  M.setNow(T0);
+  M.ctx.setupNotifications();
+  ok(M.call({ a: 'adm.claim', pw: PW }));
+  ok(M.call({ a: 'adm.team.add', pw: PW, name: 'צוות ג׳' }));
+  ok(M.call({ a: 'adm.people', pw: PW, team: 'a', names: 'ג1\nג2' }));
+  const P = n => M.data().people.find(p => p.name === n);
+  const ep = n => 'https://web.push.apple.com/Q' + n;
+  ['רותם', 'נדב', 'ג1', 'ג2'].forEach((n, i) => ok(M.call({ a: 'push.sub', t: P(n).token, sub: { endpoint: ep(i) } })));
+  M.fetched.length = 0;
+  ok(M.call({ a: 'adm.phase', pw: PW, team: 'a', phase: 'writing' }));
+  assert.deepEqual(M.fetched.map(x => x.url).sort(), [ep(2), ep(3)]);
+  ok(M.call({ a: 'save', t: P('ג1').token, to: P('ג2').id, text: 'hi' }));
+  err(M.call({ a: 'save', t: P('רותם').token, to: P('נדב').id, text: 'hi' }), 'closed');   // ב׳ has not opened
+  M.fetched.length = 0;
+  ok(M.call({ a: 'adm.phase', pw: PW, team: 'a', phase: 'viewing' }));
+  assert.deepEqual(M.fetched.map(x => x.url), [ep(3)]);
+  M.fetched.length = 0;
+  M.setNow(il(2026, 12, 21, 20, 1));
+  M.ctx.pushTick();
+  assert.deepEqual(M.fetched.map(x => x.url), [ep(3)]);
+  assert.match(ok(M.call({ a: 'note', t: P('ג2').token })).note.title, /קלף/);
+  // a message from the owner while looking at ב׳ goes to ב׳ only
+  M.fetched.length = 0;
+  const v = ok(M.call({ a: 'adm.push', pw: PW, team: 'b', body: 'ב בלבד' }));
+  assert.equal(v.sent, 2);
+  assert.deepEqual(M.fetched.map(x => x.url).sort(), [ep(0), ep(1)]);
+  assert.deepEqual(v.push.on.sort(), [P('רותם').id, P('נדב').id].sort());
 });
 
 test('a busy lock answers "busy" rather than crashing', () => {

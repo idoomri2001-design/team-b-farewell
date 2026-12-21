@@ -8,10 +8,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="צוות ב׳">
+<meta name="apple-mobile-web-app-title" content="נפרדים">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
-<title>צוות ב׳ נפרדים</title>
+<title>נפרדים</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-64.png">
@@ -374,6 +374,14 @@ a.btn{text-decoration:none}
 .namechip i{font-style:normal;color:var(--faint);font-weight:500}
 .namechip.on{background:var(--goldg);color:#2a1c06;border-color:transparent}
 .namechip.on i{color:#5d4313}
+.teambar{margin-top:-4px;margin-bottom:6px}
+.tsel{display:flex;flex-wrap:wrap;gap:8px}
+.tsel button{border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--mute);border-radius:999px;padding:9px 14px;font:650 14.5px/1 var(--f)}
+.tsel button.on{background:var(--goldg);color:#2a1c06;border-color:transparent}
+.kvbtn{width:100%;background:none;border:0;border-bottom:1px solid var(--hair);color:inherit;font:inherit;text-align:right;cursor:pointer}
+.kvbtn span b{color:var(--ink);font-weight:650}
+.person.shut{opacity:.5}
+.person.shut.done{opacity:.75}
 .acard{padding:18px 18px 16px;margin-bottom:12px}
 .acard .meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:600 12.5px var(--f);color:#8d8270;margin-top:12px}
 .acard.hid{opacity:.55}
@@ -421,7 +429,7 @@ a.btn{text-decoration:none}
 <body class="notabs">
 <div class="sky" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><div class="stars"></div></div>
 <div class="wrap">
-  <header class="top" id="top"><div class="crest"><img src="icons/emblem-iaf.png" alt="סמל חיל האוויר"><span>״הדואג לדורות – מחנך אנשים״</span><img src="icons/emblem-course.png" alt="סמל הקורס"></div><div class="eyebrow" id="eyebrow"></div><h1 id="title">צוות ב׳ נפרדים</h1><div class="chips" id="chips"></div></header>
+  <header class="top" id="top"><div class="crest"><img src="icons/emblem-iaf.png" alt="סמל חיל האוויר"><span>״הדואג לדורות – מחנך אנשים״</span><img src="icons/emblem-course.png" alt="סמל הקורס"></div><div class="eyebrow" id="eyebrow"></div><h1 id="title"></h1><div class="chips" id="chips"></div></header>
   <div id="banner"></div>
   <main id="app"><div class="loading"><div class="spinner"></div></div></main>
 </div>
@@ -431,7 +439,7 @@ a.btn{text-decoration:none}
 <input type="file" id="pickAudio" accept="audio/*" hidden>
 <!-- config.js changes once, at setup: always load it fresh so a cached empty copy never hides the server -->
 <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
-<script src="pdf.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="pdf.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

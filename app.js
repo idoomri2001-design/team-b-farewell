@@ -1,5 +1,5 @@
 'use strict';
-/* צוות ב׳ נפרדים: האתר. חניך נכנס בקישור אישי (?u=…), המנהל ב-#admin. */
+/* נפרדים: האתר, לכל הצוותים. חניך נכנס בקישור אישי (?u=…), המנהל ב-#admin. */
 
 let API = window.TBF_API || '';
 const TZ = 'Asia/Jerusalem';
@@ -119,13 +119,19 @@ const ERRS = {
   bad_time: 'שעה לא תקינה.',
   no_name: 'צריך שם.',
   busy: 'השרת עמוס כרגע. נסו שוב בעוד רגע.',
-  server: 'תקלה בשרת. נסו שוב בעוד רגע.'
+  server: 'תקלה בשרת. נסו שוב בעוד רגע.',
+  pw_taken: 'הסיסמה הזו כבר בשימוש. בוחרים אחרת.',
+  shared: 'איש הסגל הזה משויך גם לצוותים אחרים. רק המנהל הראשי יכול לשנות את זה.',
+  not_empty: 'יש בצוות הזה חניכים. מסירים אותם קודם.',
+  last_team: 'אי אפשר למחוק את הצוות האחרון.',
+  bad_action: 'צריך לעדכן את קוד השרת כדי להשתמש בזה.'
 };
 function E(code, message) { const e = new Error(message || code); e.code = code; return e; }
 const errMsg = e => (e && (ERRS[e.code] || (e.message && e.message !== e.code && e.message))) || 'משהו השתבש. נסו שוב.';
 
 async function api(a, body = {}, opt = {}) {
   if (!API) throw E('no_api');
+  if (a.indexOf('adm') === 0 && a !== 'adm.claim' && IS_ADMIN && A.team && body.team == null) body = Object.assign({ team: A.team }, body);
   const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
   const to = ac && setTimeout(() => ac.abort(), opt.timeout || 30000);
   let r, j;
@@ -254,11 +260,20 @@ function confetti(n = 90) {
   setTimeout(() => box.remove(), 5500);
 }
 
+const APP_NAME = 'נפרדים';
 function setHeader(eyebrow, title, chips) {
   $('#eyebrow').textContent = eyebrow || '';
-  $('#title').textContent = title || 'צוות ב׳ נפרדים';
-  document.title = title || 'צוות ב׳ נפרדים';
+  $('#title').textContent = title || ls.get('tbf_title') || APP_NAME;
+  document.title = title || ls.get('tbf_title') || APP_NAME;
   $('#chips').innerHTML = chips || '';
+}
+// The name under the icon on the home screen, and in the phone's notification settings: the team's.
+function appName() { return (T.d && T.d.team && T.d.team.name) || ls.get('tbf_app') || APP_NAME; }
+function setAppName(name) {
+  if (!name) return;
+  ls.set('tbf_app', name);
+  const m = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+  if (m) m.setAttribute('content', name);
 }
 function setTabs(list, cur, badges = {}) {
   const nav = $('#tabs');
@@ -449,10 +464,10 @@ const Push = {
     const st = await this.state();
     const body = {
       install: `<p class="sub" style="margin:0">באייפון אפשר לקבל התראות רק מהאתר כשהוא שמור במסך הבית:</p>
-        <ol class="steps-ol"><li>בספארי, לוחצים על כפתור השיתוף <b>(ריבוע עם חץ)</b>.</li><li>בוחרים <b>״הוספה למסך הבית״</b> ואז <b>״הוספה״</b>.</li><li>פותחים את <b>צוות ב׳</b> מהאייקון החדש, ולוחצים שם שוב על 🔔.</li></ol>
+        <ol class="steps-ol"><li>בספארי, לוחצים על כפתור השיתוף <b>(ריבוע עם חץ)</b>.</li><li>בוחרים <b>״הוספה למסך הבית״</b> ואז <b>״הוספה״</b>.</li><li>פותחים את <b>${esc(appName())}</b> מהאייקון החדש, ולוחצים שם שוב על 🔔.</li></ol>
         <p class="note" style="margin:12px 0 0">צריך iOS 16.4 ומעלה. הקישור האישי שלך נשמר באייקון.</p>`,
       unsupported: `<p class="sub" style="margin:0">הדפדפן הזה לא תומך בהתראות. אפשר לנסות בכרום או בספארי מעודכן.</p>`,
-      denied: `<p class="sub" style="margin:0">ההתראות חסומות בטלפון הזה. כדי לאפשר: <b>הגדרות ← התראות ← צוות ב׳</b> (או הגדרות האתר בדפדפן), ואז לחזור לכאן.</p>`,
+      denied: `<p class="sub" style="margin:0">ההתראות חסומות בטלפון הזה. כדי לאפשר: <b>הגדרות ← התראות ← ${esc(appName())}</b> (או הגדרות האתר בדפדפן), ואז לחזור לכאן.</p>`,
       off: `<p class="sub" style="margin:0">נודיע לך כשנפתח לך קלף חדש, כשהכתיבה נפתחת ונסגרת, וכשהמנהל שולח הודעה.</p>
         <div class="btns"><button class="btn" data-act="pushOn">🔔 הפעלת התראות</button></div>`,
       on: `<p class="okline" style="margin:0">✓ ההתראות פעילות בטלפון הזה.</p>
@@ -507,6 +522,8 @@ const T = {
       this.lastJson = js;
       this.d = r;
       ls.set(this.cacheKey(), JSON.stringify(r));
+      if (r.title) ls.set('tbf_title', r.title);
+      if (r.team) setAppName(r.team.name);
       if (changed || first) this.renderSoon();
       this.schedule();
     } catch (e) {
@@ -555,12 +572,12 @@ const T = {
   },
 
   noServer() {
-    setHeader('', 'צוות ב׳ נפרדים');
+    setHeader('', '');
     setTabs(null);
     main(`<div class="empty"><div class="big">🛠️</div><h2>עוד רגע מתחילים</h2><p>האתר עוד לא מחובר לשרת.</p></div>`);
   },
   noLink(bad) {
-    setHeader('', 'צוות ב׳ נפרדים');
+    setHeader('', '');
     setTabs(null);
     main(`<section class="glass center" style="margin-top:18px;padding:28px 20px">
       <div style="width:92px;height:128px;margin:0 auto 18px;position:relative">${miniBack()}</div>
@@ -608,7 +625,8 @@ const T = {
   },
 
   vWrite() {
-    const d = this.d, people = d.people || [], W = new Map(d.written.map(c => [c.to, c]));
+    const d = this.d, all = d.people || [], W = new Map(d.written.map(c => [c.to, c]));
+    const people = all.filter(p => p.open !== false);
     const done = people.filter(p => W.has(p.id)).length, total = people.length;
     const head = done === total && total ? 'כתבת לכולם! 💛' : done ? `כתבת ל־${done} מתוך ${total}` : 'אפשר להתחיל לכתוב';
     let h = `<section class="glass hero"><div class="ring" style="--p:${total ? done / total : 0}"><div><b>${done}</b><small>מתוך ${total}</small></div></div>
@@ -616,10 +634,23 @@ const T = {
     if (d.me.role === 'trainee') {
       h += `<div class="pill"><span class="em">💌</span><span>${d.sealed ? (d.sealed === 1 ? 'קלף אחד כבר מחכה לך, חתום' : `${d.sealed} קלפים כבר מחכים לך, חתומים`) : 'הקלפים שיכתבו לך יחכו כאן חתומים'}</span></div>`;
     }
-    h += `<h3 class="sec">למי לכתוב</h3><div class="people">${people.map(p => {
+    const btn = p => {
       const w = W.get(p.id);
+      if (p.open === false) {
+        return w ? `<button class="person done shut" data-act="readMine" data-id="${esc(w.id)}"><span class="tick">✓</span>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">נכתב · נסגר</span></button>`
+          : `<button class="person shut" disabled>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">הכתיבה נסגרה</span></button>`;
+      }
       return `<button class="person ${w ? 'done' : ''}" data-act="compose" data-id="${p.id}">${w ? '<span class="tick">✓</span>' : ''}${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">${w ? 'נכתב' : 'עוד לא'}</span></button>`;
-    }).join('')}</div>`;
+    };
+    const teams = (d.teams || []).filter(t => all.some(p => p.team === t.id)).sort((x, y) => (y.phase === 'writing') - (x.phase === 'writing'));
+    if (d.me.role === 'staff' && teams.length > 1) {
+      h += teams.map(t => {
+        const list = all.filter(p => p.team === t.id), n = list.filter(p => W.has(p.id)).length;
+        return `<h3 class="sec">${esc(t.name)} <small>${t.phase === 'writing' ? `${n}/${list.length}` : 'הכתיבה נסגרה'}</small></h3><div class="people">${list.map(btn).join('')}</div>`;
+      }).join('');
+    } else {
+      h += `<h3 class="sec">למי לכתוב</h3><div class="people">${all.map(btn).join('')}</div>`;
+    }
     return h + homeTip();
   },
 
@@ -1035,9 +1066,9 @@ const Composer = {
 // ======================================================================
 const DAYS = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 const A = {
-  d: null, tab: 'ov', sel: null, open: null, pw: ls.get('tbf_pw') || '',
+  d: null, tab: 'ov', sel: null, open: null, pw: ls.get('tbf_pw') || '', team: ls.get('tbf_team') || '',
   async boot() {
-    setHeader('מסך ניהול', 'צוות ב׳ נפרדים');
+    setHeader('מסך ניהול', APP_NAME);
     if (!API) return W.start();
     ls.del('tbf_api_new');
     // The server code, ready to copy when it needs an update (copying must happen inside the tap).
@@ -1055,8 +1086,13 @@ const A = {
       main(`<div class="empty"><div class="big">📡</div><h2>אין חיבור</h2><p>${esc(errMsg(e))}</p><button class="btn ghost small" data-act="reload">נסו שוב</button></div>`);
     }
   },
-  set(r) {
+  // An answer from the server: it also says which team is on screen.
+  adopt(r) {
     this.d = r;
+    if (r.scope && r.scope.team) { this.team = r.scope.team; ls.set('tbf_team', this.team); }
+  },
+  set(r) {
+    this.adopt(r);
     banner('');
     const a = document.activeElement;
     if (a && $('#app').contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName)) {
@@ -1068,7 +1104,7 @@ const A = {
   async act(a, body, okMsg) {
     try {
       const r = await api(a, Object.assign({ pw: this.pw }, body));
-      this.d = r;
+      this.adopt(r);
       this.render();
       if (okMsg) toast(okMsg);
       return true;
@@ -1095,10 +1131,16 @@ const A = {
   },
 
   // helpers
-  people() { return this.d.people; },
-  trainees() { return this.d.people.filter(p => p.role === 'trainee' && !p.removed); },
-  staff() { return this.d.people.filter(p => p.role === 'staff' && !p.removed); },
-  name(id) { const p = this.d.people.find(x => x.id === id); return p ? p.name : ''; },
+  sup() { return !this.d.scope || !!this.d.scope.sup; },
+  tid() { return this.d.scope ? this.d.scope.team : null; },
+  teams() { return this.d.teams || []; },
+  teamName(id) { const t = this.teams().find(x => x.id === id); return t ? t.name : ''; },
+  // The owner also gets every staff member, to give them teams; the screen shows this team's people.
+  inTeam(p) { const t = this.tid(); return !t || (p.role === 'staff' ? (p.teams || []).includes(t) : p.team === t); },
+  members() { return this.d.people.filter(p => this.inTeam(p)); },
+  trainees() { return this.members().filter(p => p.role === 'trainee' && !p.removed); },
+  staff() { return this.members().filter(p => p.role === 'staff' && !p.removed); },
+  name(id) { const p = this.d.people.find(x => x.id === id); return p ? p.name : (this.d.names && this.d.names[id]) || ''; },
   link(p) { return location.origin + location.pathname.replace(/index\.html$/, '') + '?u=' + encodeURIComponent(p.token); },
   wrote(id) { return this.d.cards.filter(c => c.from === id); },
   got(id) { return this.d.cards.filter(c => c.to === id && !c.hidden); },
@@ -1107,10 +1149,13 @@ const A = {
     const d = this.d;
     if (!d) return;
     const ph = { setup: 'הכנה', writing: 'הכתיבה פתוחה', viewing: 'ימי הפתיחה' }[d.phase];
-    setHeader('מסך ניהול', d.title, `<span class="chip ${d.phase === 'setup' ? '' : 'live'}"><span class="dot"></span>${ph}</span>`);
+    const tn = this.teamName(this.tid());
+    setHeader(tn && (this.teams().length > 1 || !this.sup()) ? `מסך ניהול · ${tn}` : 'מסך ניהול', d.title, `<span class="chip ${d.phase === 'setup' ? '' : 'live'}"><span class="dot"></span>${ph}</span>${this.sup() ? '' : '<span class="chip">מפקד צוות</span>'}`);
     setTabs([['ov', 'סקירה', I.grid], ['people', 'אנשים', I.people], ['cards', 'קלפים', I.stack], ['sched', 'תזמון', I.clock]], this.tab);
     stopPlayers($('#app'));
-    main({ ov: () => this.vOverview(), people: () => this.vPeople(), cards: () => this.vCards(), sched: () => this.vSched() }[this.tab]());
+    const sw = this.sup() && this.teams().length > 1
+      ? `<div class="scrollx teambar">${this.teams().map(t => `<button class="namechip ${t.id === this.tid() ? 'on' : ''}" data-act="aTeam" data-id="${esc(t.id)}">${esc(t.name)} <i>${t.n}</i></button>`).join('')}</div>` : '';
+    main(sw + { ov: () => this.vOverview(), people: () => this.vPeople(), cards: () => this.vCards(), sched: () => this.vSched() }[this.tab]());
     hydrate($('#app'), true);
     this.tick();
   },
@@ -1160,22 +1205,46 @@ const A = {
       h += `<h3 class="sec">סגל</h3><div class="list">${st.map(p => `<div class="item">${av(p.id, p.name, 's')}<span class="tx"><b>${esc(p.name)}</b><span>כתב ${this.wrote(p.id).length} קלפים</span></span></div>`).join('')}</div>`;
     }
 
-    h += `<h3 class="sec">הגדרות</h3><section class="glass">
-      <label class="field" style="margin-top:0"><span>כותרת האתר</span><input class="input" id="sTitle" maxlength="60" value="${esc(d.title)}"></label>
+    if (d.scope && this.sup()) h += this.vTeams();
+    const many = this.teams().length > 1 || !this.sup();
+    h += `<h3 class="sec">הגדרות${many ? ` <small>${esc(this.teamName(this.tid()))}</small>` : ''}</h3><section class="glass">
+      <label class="field" style="margin-top:0"><span>${many ? 'כותרת האתר לחניכי הצוות' : 'כותרת האתר'}</span><input class="input" id="sTitle" maxlength="60" value="${esc(d.title)}"></label>
       <div class="btns"><button class="btn ghost small" data-act="aTitle">שמירת הכותרת</button></div>
-      <label class="field"><span>סיסמת מנהל חדשה</span><input class="input" type="password" id="sPw" autocomplete="new-password"></label>
+      <label class="field"><span>${!d.scope ? 'סיסמת מנהל חדשה' : this.sup() ? 'סיסמת המנהל הראשי, חדשה' : 'סיסמת הניהול של הצוות, חדשה'}</span><input class="input" type="password" id="sPw" autocomplete="new-password"></label>
       <div class="btns"><button class="btn ghost small" data-act="aPw">החלפת הסיסמה</button></div>
       ${d.folderUrl ? `<div class="kv" style="margin-top:10px"><span>כל הנתונים והקבצים</span><b><a href="${esc(d.folderUrl)}" target="_blank" rel="noopener">התיקייה בדרייב ↗</a></b></div>` : ''}
-      <div class="kv"><span>קוד השרת, לעדכון ב-Apps Script</span><b><button class="link" data-act="aCopyCode" style="padding:0">העתקה</button></b></div>
+      ${this.sup() ? `<div class="kv"><span>קוד השרת, לעדכון ב-Apps Script</span><b><button class="link" data-act="aCopyCode" style="padding:0">העתקה</button></b></div>` : ''}
       <div class="kv"><span>מסך הניהול בטלפון הזה</span><b><button class="link" data-act="aLogout" style="padding:0">יציאה</button></b></div>
       </section>`;
     return h;
   },
 
+  vTeams() {
+    const ph = { setup: 'הכנה', writing: 'כתיבה', viewing: 'פתיחה' };
+    return `<h3 class="sec">צוותים</h3><section class="glass" style="padding-top:6px;padding-bottom:10px">
+      ${this.teams().map(t => `<button class="kv kvbtn" data-act="aTeamSheet" data-id="${esc(t.id)}"><span><b>${esc(t.name)}</b> · ${t.n} חניכים · ${ph[t.phase]}</span><b>${t.pw ? 'למפקד יש סיסמה' : 'אין סיסמת מפקד'} ‹</b></button>`).join('')}
+      <label class="field"><span>צוות חדש</span><input class="input" id="tNew" maxlength="40" placeholder="למשל: צוות א׳"></label>
+      <div class="btns"><button class="btn ghost small" data-act="aTeamAdd">הוספת צוות</button></div>
+      <p class="note" style="margin-bottom:0">לכל צוות שלבים ותזמון משלו, וחניכים רואים רק את הצוות שלהם. לכל מפקד צוות אפשר לתת סיסמה משלו: הוא נכנס באותו קישור ניהול, ורואה ומנהל רק את הצוות שלו.</p></section>`;
+  },
+  teamSheet(id) {
+    const t = this.teams().find(x => x.id === id);
+    if (!t) return;
+    const url = location.origin + location.pathname.replace(/index\.html$/, '') + '#admin';
+    openSheet(`<div class="grab"></div><div class="shd"><span style="min-width:64px"></span><b>${esc(t.name)}</b><button class="tbtn strong" data-act="closeSheet">סגירה</button></div>
+      <label class="field" style="margin-top:0"><span>שם הצוות</span><input class="input" id="tName" maxlength="40" value="${esc(t.name)}"></label>
+      <div class="btns"><button class="btn ghost small" data-act="aTeamName" data-id="${esc(t.id)}">שמירת השם</button></div>
+      <label class="field"><span>${t.pw ? 'סיסמה חדשה למפקד הצוות' : 'סיסמה למפקד הצוות'}</span><input class="input" id="tPw" autocomplete="off" placeholder="לפחות 4 תווים, שונה משלך"></label>
+      <div class="btns"><button class="btn ghost small" data-act="aTeamPw" data-id="${esc(t.id)}">שמירת הסיסמה</button>${t.pw ? `<button class="btn ghost small danger" data-act="aTeamPwOff" data-id="${esc(t.id)}">ביטול הסיסמה</button>` : ''}</div>
+      <div class="kv" style="margin-top:14px"><span>קישור הניהול למפקד</span><b><button class="link" data-act="aCopyText" data-text="${esc(url)}" style="padding:0">העתקה</button></b></div>
+      <p class="note">את הסיסמה שולחים למפקד בנפרד מהקישור. עם הסיסמה הוא רואה ומנהל רק את ${esc(t.name)}: אנשים, קלפים, שלבים ותזמון.</p>
+      ${t.n === 0 && this.teams().length > 1 ? `<div class="btns"><button class="btn ghost danger" data-act="aTeamDel" data-id="${esc(t.id)}">מחיקת הצוות</button></div>` : ''}`);
+  },
+
   vPush() {
     const d = this.d, P = d.push;
     if (!P) return `<h3 class="sec">התראות</h3><section class="glass"><p class="sub" style="margin:0">כדי לשלוח התראות ישירות לטלפונים צריך לעדכן את קוד השרת ב-Apps Script.</p></section>`;
-    const people = d.people.filter(p => !p.removed), on = people.filter(p => P.on.indexOf(p.id) >= 0), off = people.filter(p => P.on.indexOf(p.id) < 0);
+    const people = this.members().filter(p => !p.removed), on = people.filter(p => P.on.indexOf(p.id) >= 0), off = people.filter(p => P.on.indexOf(p.id) < 0);
     return `<h3 class="sec">התראות <small>${on.length}/${people.length} הפעילו</small></h3><section class="glass">
       ${P.ready ? '' : '<p class="err" style="margin:0 0 8px">השרת לא מצליח לחתום על התראות. כדאי לבדוק שהקוד עודכן לגרסה האחרונה.</p>'}
       <p class="sub" style="margin:0">ההתראות נשלחות לבד: כשנפתח קלף, וכשהכתיבה נפתחת או נסגרת. כאן אפשר לשלוח גם הודעה משלך.</p>
@@ -1185,14 +1254,28 @@ const A = {
   },
 
   vPeople() {
-    const d = this.d, all = d.people.slice().sort((a, b) => (a.removed - b.removed) || (a.role === b.role ? 0 : a.role === 'trainee' ? -1 : 1));
-    let h = `<p class="note" style="margin-top:4px">לכל אחד קישור אישי שנכנס בלי סיסמה. ״שליחה״ פותח וואטסאפ עם הודעה מוכנה, ובוחרים למי לשלוח.</p><div class="list">`;
-    h += all.map(p => `<div class="prow ${p.removed ? 'off' : ''}">${av(p.id, p.name, 's')}<div class="nm">${esc(p.name)}<small>${p.role === 'staff' ? 'סגל' : 'חניך'}${p.removed ? ' · הוסר' : ''}</small></div>
+    const d = this.d, all = this.members().sort((a, b) => (a.removed - b.removed) || (a.role === b.role ? 0 : a.role === 'trainee' ? -1 : 1));
+    const many = this.teams().length > 1;
+    const role = p => {
+      if (p.role !== 'staff') return 'חניך';
+      const other = (p.teams || []).filter(x => x !== this.tid());
+      if (!many || !other.length) return 'סגל';
+      return this.sup() ? `סגל · גם ב${other.map(x => this.teamName(x)).join(', ')}` : `סגל · גם בצוותים אחרים`;
+    };
+    const row = p => `<div class="prow ${p.removed ? 'off' : ''}">${av(p.id, p.name, 's')}<div class="nm">${esc(p.name)}<small>${esc(role(p))}${p.removed ? ' · הוסר' : ''}</small></div>
       ${p.removed ? '' : `<button class="mini-btn wa" data-act="aWa" data-id="${p.id}">${I.wa}שליחה</button><button class="mini-btn" data-act="aCopy" data-id="${p.id}" aria-label="העתקת הקישור של ${esc(p.name)}">${I.copy}</button>`}
-      <button class="mini-btn" data-act="aEdit" data-id="${p.id}" aria-label="עוד פעולות ל${esc(p.name)}">${I.more}</button></div>`).join('');
-    h += `</div><h3 class="sec">הוספה</h3><section class="glass">
-      <label class="field" style="margin-top:0"><span>שם</span><input class="input" id="nName" maxlength="40" placeholder="למשל: המ״פ"></label>
-      <div class="field"><span>תפקיד</span><div class="seg" id="nRole"><button data-r="staff" class="on">סגל (כותב בלבד)</button><button data-r="trainee">חניך</button></div></div>
+      <button class="mini-btn" data-act="aEdit" data-id="${p.id}" aria-label="עוד פעולות ל${esc(p.name)}">${I.more}</button></div>`;
+    let h = `<p class="note" style="margin-top:4px">לכל אחד קישור אישי שנכנס בלי סיסמה. ״שליחה״ פותח וואטסאפ עם הודעה מוכנה, ובוחרים למי לשלוח.${many ? ' איש סגל שכותב לכמה צוותים מקבל קישור אחד לכולם.' : ''}</p><div class="list">`;
+    h += all.length ? all.map(row).join('') : `<div class="item"><span class="tx"><span>עוד אין כאן אף אחד. מוסיפים למטה.</span></span></div>`;
+    h += `</div>`;
+    const others = d.scope && this.sup() ? d.people.filter(p => p.role === 'staff' && !p.removed && !this.inTeam(p)) : [];
+    if (others.length) {
+      h += `<h3 class="sec">סגל מצוותים אחרים</h3><div class="list">${others.map(p => `<div class="prow">${av(p.id, p.name, 's')}<div class="nm">${esc(p.name)}<small>${esc((p.teams || []).map(x => this.teamName(x)).join(', ') || 'בלי צוות')}</small></div>
+        <button class="mini-btn" data-act="aJoin" data-id="${p.id}">+ גם ל${esc(this.teamName(this.tid()))}</button></div>`).join('')}</div>`;
+    }
+    h += `<h3 class="sec">הוספה${many ? ` ל${esc(this.teamName(this.tid()))}` : ''}</h3><section class="glass">
+      <label class="field" style="margin-top:0"><span>שם, או כמה שמות (אחד בכל שורה)</span><textarea class="input" id="nName" rows="3" placeholder="למשל: המ״פ"></textarea></label>
+      <div class="field"><span>תפקיד</span><div class="seg" id="nRole"><button data-r="trainee" class="on">חניך</button><button data-r="staff">סגל (כותב בלבד)</button></div></div>
       <div class="btns"><button class="btn" data-act="aAdd">הוספה</button></div>
       <p class="note" style="margin-bottom:0">סגל כותב קלפים לחניכים ולא מקבל קלפים. חניך כותב, מקבל, וכותב מכתב לעצמו.</p></section>`;
     return h;
@@ -1280,6 +1363,7 @@ const A = {
     openSheet(`<div class="grab"></div><div class="shd"><button class="tbtn" data-act="closeSheet">ביטול</button><b>${esc(p.name)}</b><button class="tbtn strong" data-act="aSavePerson" data-id="${p.id}">שמירה</button></div>
       <label class="field" style="margin-top:0"><span>שם</span><input class="input" id="eName" maxlength="40" value="${esc(p.name)}"></label>
       <div class="field"><span>תפקיד</span><div class="seg" id="eRole"><button data-r="trainee" class="${p.role === 'trainee' ? 'on' : ''}">חניך</button><button data-r="staff" class="${p.role === 'staff' ? 'on' : ''}">סגל (כותב בלבד)</button></div></div>
+      ${p.role === 'staff' && this.d.scope && this.sup() && this.teams().length > 1 ? `<div class="field"><span>כותב לצוותים</span><div class="tsel" id="eTeams">${this.teams().map(t => `<button data-t="${esc(t.id)}" class="${(p.teams || []).includes(t.id) ? 'on' : ''}" aria-pressed="${(p.teams || []).includes(t.id)}">${esc(t.name)}</button>`).join('')}</div></div>` : ''}
       <div class="kv" style="margin-top:14px"><span>הקישור האישי</span><b><button class="link" data-act="aCopy" data-id="${p.id}" style="padding:0">העתקה</button></b></div>
       <div class="btns" style="flex-direction:column">
         <button class="btn ghost" data-act="aToken" data-id="${p.id}">יצירת קישור חדש (הישן יפסיק לעבוד)</button>
@@ -1342,7 +1426,7 @@ const W = {
   },
   line: url => `window.TBF_API = '${url}';\n`,
   start() {
-    setHeader('התקנה', 'צוות ב׳ נפרדים');
+    setHeader('התקנה', APP_NAME);
     setTabs(null);
     fetch('server/Code.gs', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => { this.code = t; }).catch(() => {});
     this.render();
@@ -1497,7 +1581,7 @@ const ACT = {
     const body = ($('#pushBody').value || '').trim();
     if (!body) return toast('צריך לכתוב הודעה', true);
     b.disabled = true;
-    try { const r = await api('adm.push', { pw: A.pw, body }); A.d = r; $('#pushBody').value = ''; toast(`נשלח ל-${r.sent} ✓`); A.render(); }
+    try { const r = await api('adm.push', { pw: A.pw, body }); A.adopt(r); $('#pushBody').value = ''; toast(`נשלח ל-${r.sent} ✓`); A.render(); }
     catch (e) { toast(errMsg(e), true); b.disabled = false; }
   },
   bell: () => Push.sheet(),
@@ -1512,7 +1596,9 @@ const ACT = {
   aSavePerson: async b => {
     const name = $('#eName').value.trim(), role = $('#eRole .on').dataset.r;
     if (!name) return toast(ERRS.no_name, true);
-    if (await A.act('adm.person', { id: b.dataset.id, name, role }, 'נשמר ✓')) closeSheet(true);
+    const body = { id: b.dataset.id, name, role };
+    if ($('#eTeams')) body.teams = $$('#eTeams button.on').map(x => x.dataset.t);
+    if (await A.act('adm.person', body, 'נשמר ✓')) closeSheet(true);
   },
   aToken: async b => {
     if (!confirm('ליצור קישור חדש? הקישור הקודם יפסיק לעבוד, וצריך לשלוח את החדש.')) return;
@@ -1524,10 +1610,31 @@ const ACT = {
     if (await A.act('adm.remove', { id: b.dataset.id, restore }, restore ? 'הוחזר ✓' : 'הוסר')) closeSheet(true);
   },
   aAdd: async () => {
-    const name = $('#nName').value.trim(), role = $('#nRole .on').dataset.r;
-    if (!name) return toast(ERRS.no_name, true);
-    await A.act('adm.person', { name, role }, `${name} נוסף ✓`);
+    const names = $('#nName').value.split(/\n+/).map(x => x.trim()).filter(Boolean), role = $('#nRole .on').dataset.r;
+    if (!names.length) return toast(ERRS.no_name, true);
+    if (names.length === 1) return A.act('adm.person', { name: names[0], role }, `${names[0]} נוסף ✓`);
+    await A.act('adm.people', { names: names.join('\n'), role }, `נוספו ${names.length} ✓`);
   },
+  aTeam: b => { A.team = b.dataset.id; ls.set('tbf_team', A.team); A.sel = null; A.open = null; A.load(); },
+  aTeamSheet: b => A.teamSheet(b.dataset.id),
+  aTeamAdd: async () => {
+    const name = $('#tNew').value.trim();
+    if (!name) return toast(ERRS.no_name, true);
+    if (await A.act('adm.team.add', { name }, `${name} נוסף ✓`)) { A.tab = 'people'; A.render(); window.scrollTo(0, 0); }
+  },
+  aTeamName: async b => { if (await A.act('adm.team.edit', { team: b.dataset.id, name: $('#tName').value.trim() }, 'השם נשמר ✓')) closeSheet(true); },
+  aTeamPw: async b => {
+    const next = $('#tPw').value;
+    if (next.length < 4) return toast(ERRS.short, true);
+    if (await A.act('adm.team.pw', { team: b.dataset.id, next }, 'הסיסמה של המפקד נשמרה ✓')) closeSheet(true);
+  },
+  aTeamPwOff: async b => { if (confirm('לבטל את סיסמת המפקד? הוא לא יוכל להיכנס יותר.') && await A.act('adm.team.pw', { team: b.dataset.id, clear: true }, 'הסיסמה בוטלה')) closeSheet(true); },
+  aTeamDel: async b => { if (confirm('למחוק את הצוות?') && await A.act('adm.team.del', { team: b.dataset.id }, 'הצוות נמחק')) closeSheet(true); },
+  aJoin: async b => {
+    const p = A.d.people.find(x => x.id === b.dataset.id);
+    if (p) await A.act('adm.person', { id: p.id, name: p.name, role: 'staff', teams: (p.teams || []).concat([A.tid()]) }, `${p.name} כותב עכשיו גם ל${A.teamName(A.tid())} ✓`);
+  },
+  aCopyText: b => A.copy(b.dataset.text),
   aHide: async b => {
     const hide = b.dataset.h === '1';
     if (hide && !confirm('להסתיר את הקלף הזה? הוא לא ייפתח לחניך.')) return;
@@ -1554,7 +1661,7 @@ const ACT = {
 };
 
 document.addEventListener('click', e => {
-  const seg = e.target.closest('.seg button, .days button');
+  const seg = e.target.closest('.seg button, .days button, .tsel button');
   if (seg) {
     if (seg.closest('.seg')) $$('button', seg.parentNode).forEach(x => x.classList.toggle('on', x === seg));
     else { seg.classList.toggle('on'); seg.setAttribute('aria-pressed', seg.classList.contains('on')); }
