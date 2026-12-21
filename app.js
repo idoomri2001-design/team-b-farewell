@@ -475,6 +475,104 @@ const PdfUI = {
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   }
 };
+// ======================================================================
+// Backup: one HTML file with every card and photo, readable in any browser.
+// The letters to self are not in it: no admin sees them.
+// ======================================================================
+const Backup = {
+  busy: false,
+  async run(btn) {
+    if (this.busy) return;
+    this.busy = true;
+    const label = btn.textContent;
+    const say = t => { btn.textContent = t; };
+    btn.disabled = true;
+    try {
+      say('אוסף נתונים…');
+      const ids = A.sup() && A.teams().length ? A.teams().map(t => t.id) : [A.tid()];
+      const teams = [];
+      for (const id of ids) {
+        const r = await api('adm', { pw: A.pw, team: id }, { timeout: 90000 });
+        const t = (r.teams || []).find(x => x.id === id) || { id, name: '', title: r.title };
+        teams.push({ id, name: t.name, title: t.title || r.title, phase: r.phase, people: r.people, cards: r.cards });
+      }
+      const jobs = [];
+      teams.forEach(t => t.cards.forEach(c => [...(c.photos || []), ...(c.audio ? [c.audio] : [])].forEach(m => jobs.push({ m, team: t.id }))));
+      const media = {};
+      let done = 0, failed = 0, i = 0;
+      say(`מוריד תמונות 0/${jobs.length}`);
+      const worker = async () => {
+        while (i < jobs.length) {
+          const j = jobs[i++];
+          try {
+            const r = await api('adm.media', { pw: A.pw, id: j.m, team: j.team }, { timeout: 90000 });
+            media[j.m] = `data:${r.mime};base64,${r.data}`;
+          } catch (e) { failed++; }
+          say(`מוריד תמונות ${++done}/${jobs.length}`);
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      say('מכין את הקובץ…');
+      const blob = new Blob([this.html(teams, media)], { type: 'text/html' });
+      const day = new Date(serverNow()).toISOString().slice(0, 10);
+      if (await this.save(blob, `regaim-backup-${day}.html`) === false) return;
+      const n = teams.reduce((a, t) => a + t.cards.length, 0);
+      toast(failed ? `הגיבוי נשמר, ${n} קלפים. ${failed} קבצים לא ירדו, כדאי לנסות שוב.` : `הגיבוי נשמר ✓ ${n} קלפים`, !!failed);
+    } catch (e) {
+      toast('הגיבוי לא הצליח. ' + errMsg(e), true);
+    } finally {
+      this.busy = false;
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  },
+  html(teams, media) {
+    const day = d => d ? new Date(d).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const body = teams.map(t => {
+      const name = id => { const p = t.people.find(x => x.id === id); return p ? p.name : '—'; };
+      const tr = t.people.filter(p => p.role === 'trainee' && p.team === t.id);
+      const st = t.people.filter(p => p.role === 'staff');
+      const rows = tr.map(p => {
+        const cs = t.cards.filter(c => c.to === p.id).sort((a, b) => (a.created || 0) - (b.created || 0));
+        return `<section><h3>${esc(p.name)} <small>${cs.length} קלפים</small></h3>${cs.map(c => `<article${c.hidden ? ' class="hid"' : ''}>
+          <div class="hd"><b>מאת ${esc(name(c.from))}</b><span>${esc(day(c.updated || c.created))}${c.hidden ? ' · מוסתר' : ''}</span></div>
+          ${c.text ? `<p>${esc(c.text)}</p>` : ''}
+          ${(c.photos || []).map(m => media[m] ? `<img src="${media[m]}" alt="">` : '<div class="miss">תמונה שלא ירדה</div>').join('')}
+          ${c.audio ? (media[c.audio] ? `<audio controls src="${media[c.audio]}"></audio>` : '<div class="miss">הקלטה שלא ירדה</div>') : ''}
+          ${c.reply ? `<div class="rep">תשובה: ${esc(c.reply)}</div>` : ''}</article>`).join('') || '<p class="miss">אין קלפים</p>'}</section>`;
+      }).join('');
+      return `<h2>${esc(t.name || t.title || '')}</h2>
+        <p class="meta">${tr.length} חניכים${st.length ? ` · סגל: ${esc(st.map(p => p.name).join(', '))}` : ''}</p>${rows}`;
+    }).join('');
+    const raw = JSON.stringify({ v: 1, at: serverNow(), teams: teams.map(t => ({ id: t.id, name: t.name, title: t.title, phase: t.phase,
+      people: t.people.map(p => ({ id: p.id, name: p.name, role: p.role, team: p.team, teams: p.teams })), cards: t.cards })) })
+      .replace(/</g, '\\u003c');
+    return `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>רגעים · גיבוי</title><style>
+body{font:16px/1.6 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;max-width:760px;margin:0 auto;padding:20px;color:#14213d;background:#f3f6fa}
+h1{margin:0}h2{margin:36px 0 4px;padding-bottom:6px;border-bottom:2px solid #1c4e80}h3{margin:26px 0 8px}h3 small,.meta,.hd span{color:#667;font-weight:400;font-size:14px}
+article{background:#fff;border-radius:12px;padding:14px 16px;margin:10px 0;box-shadow:0 1px 3px #0001}article.hid{opacity:.55}
+.hd{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}p{white-space:pre-wrap;margin:8px 0}
+img{max-width:100%;border-radius:8px;margin:6px 0;display:block}audio{width:100%;margin:6px 0}.miss{color:#a33;font-size:14px}.rep{color:#456;font-size:14px;border-top:1px solid #eee;padding-top:6px}
+</style></head><body><h1>רגעים · גיבוי</h1><p class="meta">נשמר ${esc(day(serverNow()))}. המכתבים לעצמי לא נכללים: אותם אף מנהל לא רואה.</p>
+${body}<script type="application/json" id="data">${raw}</script></body></html>`;
+  },
+  async save(blob, name) {
+    const file = new File([blob], name, { type: 'text/html' });
+    if (navigator.maxTouchPoints > 0 && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: name }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return false; }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+};
+
 const pdfName = (title, name) => `${title} - ${name}.pdf`.replace(/[\\/:*?"<>|׳״]/g, '').replace(/\s+/g, ' ');
 
 // ======================================================================
@@ -709,13 +807,15 @@ const T = {
     if (d.me.role === 'trainee') {
       h += `<div class="pill"><span class="em">💌</span><span>${d.sealed ? (d.sealed === 1 ? 'קלף אחד כבר מחכה לך, חתום' : `${d.sealed} קלפים כבר מחכים לך, חתומים`) : 'הקלפים שיכתבו לך יחכו כאן חתומים'}</span></div>`;
     }
+    // An unsaved draft in this phone: newer than the saved card, and different from it.
+    const dr = (id, w) => { const x = ls.json(Composer.dkey(id)); return !!(x && x.text && (!w || (x.at > (w.updated || 0) && x.text !== w.text))); };
     const btn = p => {
       const w = W.get(p.id);
       if (p.open === false) {
         return w ? `<button class="person done shut" disabled><span class="tick">✓</span>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">נכתב · נסגר</span></button>`
           : `<button class="person shut" disabled>${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">הכתיבה נסגרה</span></button>`;
       }
-      return `<button class="person ${w ? 'done' : ''}" data-act="compose" data-id="${p.id}">${w ? '<span class="tick">✓</span>' : ''}${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">${w ? 'נכתב' : 'עוד לא'}</span></button>`;
+      return `<button class="person ${w ? 'done' : ''}" data-act="compose" data-id="${p.id}">${w ? '<span class="tick">✓</span>' : ''}${av(p.id, p.name)}<span class="nm">${esc(p.name)}</span><span class="st">${dr(p.id, w) ? 'טיוטה ✎' : w ? 'נכתב' : 'עוד לא'}</span></button>`;
     };
     const teams = (d.teams || []).filter(t => all.some(p => p.team === t.id)).sort((x, y) => (y.phase === 'writing') - (x.phase === 'writing'));
     if (d.me.role === 'staff' && teams.length > 1) {
@@ -972,7 +1072,7 @@ const Composer = {
     if ((this.st.dirty || up) && !confirm('לצאת בלי לשמור? הטקסט נשמר כטיוטה בטלפון.')) return false;
     return true;
   },
-  cleanup() { this.recStop(true); this.st = null; },
+  cleanup() { this.recStop(true); this.st = null; if (T.d && T.tab === 'write') T.render(); },
   renderAtt() {
     const box = $('#catt');
     if (!box || !this.st) return;
@@ -1292,7 +1392,8 @@ const A = {
     h += `<h3 class="sec">הגדרות${many ? ` <small>${esc(this.teamName(this.tid()))}</small>` : ''}</h3><section class="glass">
       <label class="field" style="margin-top:0"><span>${!d.scope ? 'סיסמת מנהל חדשה' : this.sup() ? 'סיסמת המנהל הראשי, חדשה' : 'סיסמת הניהול של הצוות, חדשה'}</span><input class="input" type="password" id="sPw" autocomplete="new-password"></label>
       <div class="btns"><button class="btn ghost small" data-act="aPw">החלפת הסיסמה</button></div>
-      ${d.folderUrl ? `<div class="kv" style="margin-top:10px"><span>כל הנתונים והקבצים</span><b><a href="${esc(d.folderUrl)}" target="_blank" rel="noopener">התיקייה בדרייב ↗</a></b></div>` : ''}
+      <div class="kv" style="margin-top:10px"><span>${this.sup() && this.teams().length > 1 ? 'גיבוי של כל הצוותים' : 'גיבוי של כל הקלפים והתמונות'}</span><b><button class="link" data-act="aBackup" style="padding:0">⬇️ הורדה</button></b></div>
+      ${d.folderUrl ? `<div class="kv"><span>כל הנתונים והקבצים</span><b><a href="${esc(d.folderUrl)}" target="_blank" rel="noopener">התיקייה בדרייב ↗</a></b></div>` : ''}
       ${this.sup() ? `<div class="kv"><span>קוד השרת, לעדכון ב-Apps Script</span><b><button class="link" data-act="aCopyCode" style="padding:0">העתקה</button></b></div>` : ''}
       <div class="kv"><span>מסך הניהול בטלפון הזה</span><b><button class="link" data-act="aLogout" style="padding:0">יציאה</button></b></div>
       </section>`;
@@ -1767,6 +1868,7 @@ const ACT = {
     if (await A.act('adm.pw', { next }, 'הסיסמה הוחלפה ✓')) { A.pw = next; ls.set('tbf_pw', next); }
   },
   aPdfOpen: b => A.pdfFor(b.dataset.id),
+  aBackup: b => Backup.run(b),
   // setup
   wCode: () => W.copyCode(),
   wShow: () => W.showCode(),
