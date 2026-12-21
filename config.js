@@ -1,3 +1,1 @@
-// כתובת השרת: כתובת ה-Web app של Google Apps Script (מסתיימת ב-/exec).
-// ממלאים אותה פעם אחת, אחרי ההתקנה שמתוארת ב-SETUP.md.
-window.TBF_API = '';
+window.TBF_API = 'https://script.google.com/macros/s/AKfycbw86VlKvYERdc1LuzoGf01fCmdobCr1HVsCuik5CJmRnOUaRaqbp5iuOmq0pzeDx5_E/exec';
