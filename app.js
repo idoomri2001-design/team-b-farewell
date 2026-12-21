@@ -18,6 +18,10 @@ const QS = new URLSearchParams(location.search);
 const IS_ADMIN = location.hash === '#admin' || QS.has('admin');
 let TOKEN = QS.get('u') || ls.get('tbf_u') || '';
 if (QS.get('u')) ls.set('tbf_u', QS.get('u'));
+// Keep the personal link in the address, so "Add to Home Screen" saves an icon that opens it.
+if (TOKEN && !IS_ADMIN && !QS.get('u') && history.replaceState) {
+  try { history.replaceState(null, '', location.pathname + '?u=' + encodeURIComponent(TOKEN)); } catch (e) { /* fine */ }
+}
 let SKEW = 0; // server clock minus this phone's clock
 const serverNow = () => Date.now() + SKEW;
 
@@ -105,6 +109,11 @@ const ERRS = {
   network: 'אין חיבור לאינטרנט. נסו שוב.',
   timeout: 'השרת לא ענה בזמן. נסו שוב.',
   short: 'הסיסמה קצרה מדי (לפחות 4 תווים).',
+  push_denied: 'ההתראות נחסמו. אפשר לאפשר אותן בהגדרות של הטלפון.',
+  push_dismissed: 'לא אישרת התראות. אפשר לנסות שוב.',
+  no_push: 'השרת עוד לא מוכן להתראות.',
+  bad_endpoint: 'הטלפון הזה לא נתמך בהתראות.',
+  no_subs: 'ההתראות לא פעילות בטלפון הזה.',
   exists: 'כבר הוגדרה סיסמת מנהל.',
   no_api: 'האתר עוד לא מחובר לשרת.',
   bad_time: 'שעה לא תקינה.',
@@ -393,6 +402,72 @@ const pdfName = (title, name) => `${title} - ${name}.pdf`.replace(/[\\/:*?"<>|׳
 // ======================================================================
 // Trainee and staff
 // ======================================================================
+// ---------- notifications ----------
+const Push = {
+  reg: null,
+  ios: /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+  standalone: () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true,
+  can: () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window,
+  async init() {
+    if (!('serviceWorker' in navigator) || !TOKEN || !API) return;
+    try { this.reg = await navigator.serviceWorker.register('sw.js'); } catch (e) { return; }
+    // What the service worker needs to ask the server what a push is about.
+    try {
+      const c = await caches.open('tbf-meta');
+      await c.put('meta', new Response(JSON.stringify({ api: API, t: TOKEN, url: location.origin + location.pathname + '?u=' + encodeURIComponent(TOKEN) }), { headers: { 'Content-Type': 'application/json' } }));
+    } catch (e) { /* the push still shows a general message */ }
+  },
+  async current() {
+    const r = this.reg || await navigator.serviceWorker.ready;
+    return r.pushManager.getSubscription();
+  },
+  async state() {
+    if (!this.can()) return this.ios && !this.standalone() ? 'install' : 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    try { return (await this.current()) && Notification.permission === 'granted' ? 'on' : 'off'; } catch (e) { return 'off'; }
+  },
+  async enable() {
+    const perm = await Notification.requestPermission();      // first, while the tap still counts
+    if (perm !== 'granted') throw E(perm === 'denied' ? 'push_denied' : 'push_dismissed');
+    const { key } = await api('push.key', { t: TOKEN });
+    const reg = this.reg || await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((key.length + 3) % 4)), k = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) k[i] = raw.charCodeAt(i);
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: k });
+    }
+    await api('push.sub', { t: TOKEN, sub: { endpoint: sub.endpoint }, site: location.origin + location.pathname });
+  },
+  async disable() {
+    const sub = await this.current();
+    if (!sub) return;
+    await api('push.unsub', { t: TOKEN, endpoint: sub.endpoint }).catch(() => {});
+    await sub.unsubscribe().catch(() => {});
+  },
+  async sheet() {
+    const st = await this.state();
+    const body = {
+      install: `<p class="sub" style="margin:0">באייפון אפשר לקבל התראות רק מהאתר כשהוא שמור במסך הבית:</p>
+        <ol class="steps-ol"><li>בספארי, לוחצים על כפתור השיתוף <b>(ריבוע עם חץ)</b>.</li><li>בוחרים <b>״הוספה למסך הבית״</b> ואז <b>״הוספה״</b>.</li><li>פותחים את <b>צוות ב׳</b> מהאייקון החדש, ולוחצים שם שוב על 🔔.</li></ol>
+        <p class="note" style="margin:12px 0 0">צריך iOS 16.4 ומעלה. הקישור האישי שלך נשמר באייקון.</p>`,
+      unsupported: `<p class="sub" style="margin:0">הדפדפן הזה לא תומך בהתראות. אפשר לנסות בכרום או בספארי מעודכן.</p>`,
+      denied: `<p class="sub" style="margin:0">ההתראות חסומות בטלפון הזה. כדי לאפשר: <b>הגדרות ← התראות ← צוות ב׳</b> (או הגדרות האתר בדפדפן), ואז לחזור לכאן.</p>`,
+      off: `<p class="sub" style="margin:0">נודיע לך כשנפתח לך קלף חדש, כשהכתיבה נפתחת ונסגרת, וכשהמנהל שולח הודעה.</p>
+        <div class="btns"><button class="btn" data-act="pushOn">🔔 הפעלת התראות</button></div>`,
+      on: `<p class="okline" style="margin:0">✓ ההתראות פעילות בטלפון הזה.</p>
+        <div class="btns"><button class="btn ghost" data-act="pushTest">שליחת התראת ניסיון</button></div>
+        <div class="center"><button class="link" data-act="pushOff">כיבוי ההתראות</button></div>`
+    }[st];
+    openSheet(`<div class="grab"></div><div class="shd"><span style="min-width:64px"></span><b>התראות</b><button class="tbtn strong" data-act="closeSheet">סגירה</button></div>${body}`);
+  },
+  async act(btn, fn, okMsg) {
+    btn.disabled = true;
+    try { await fn(); if (okMsg) toast(okMsg); closeSheet(); T.load(); }
+    catch (e) { toast(errMsg(e), true); btn.disabled = false; }
+  }
+};
+
 const T = {
   d: null, tab: null, justOpened: null, timer: null, pending: false, lastJson: '', flipping: false,
   cacheKey: () => 'tbf_me_' + TOKEN.slice(0, 8),
@@ -401,6 +476,7 @@ const T = {
   async boot() {
     if (!API) return this.noServer();
     if (!TOKEN) return this.noLink();
+    Push.init();
     const c = ls.json(this.cacheKey());
     if (c && c.me) { this.d = c; this.lastJson = JSON.stringify(c); this.render(); }
     await this.load(true);
@@ -507,7 +583,8 @@ const T = {
     const chip = d.phase === 'writing' ? '<span class="chip live"><span class="dot"></span>הכתיבה פתוחה</span>'
       : d.phase === 'viewing' ? '<span class="chip live"><span class="dot"></span>ימי הפתיחה</span>'
         : '<span class="chip"><span class="dot"></span>עוד לא התחלנו</span>';
-    setHeader(`היי ${d.me.name}`, d.title, chip + (staff ? '<span class="chip">סגל</span>' : ''));
+    const bell = d.push ? `<button class="chip bell ${d.push.n ? 'on' : ''}" data-act="bell">🔔 ${d.push.n ? 'התראות פעילות' : 'הפעלת התראות'}</button>` : '';
+    setHeader(`היי ${d.me.name}`, d.title, chip + (staff ? '<span class="chip">סגל</span>' : '') + bell);
     const tabs = this.tabs();
     if (!tabs.some(t => t[0] === this.tab)) this.tab = tabs.length ? tabs[0][0] : null;
     const badges = {};
@@ -963,6 +1040,8 @@ const A = {
     setHeader('מסך ניהול', 'צוות ב׳ נפרדים');
     if (!API) return W.start();
     ls.del('tbf_api_new');
+    // The server code, ready to copy when it needs an update (copying must happen inside the tap).
+    fetch('server/Code.gs', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).then(t => { this.code = t; }).catch(() => {});
     await this.load();
     document.addEventListener('visibilitychange', () => { if (!document.hidden && this.d) this.load(true); });
     setInterval(() => this.tick(), 1000);
@@ -1069,6 +1148,7 @@ const A = {
       <div class="tile"><b>${active}<small style="font-size:14px;color:var(--mute)">/${writers.length}</small></b><span>כותבים</span></div>
       <div class="tile"><b>${letters}<small style="font-size:14px;color:var(--mute)">/${tr.length}</small></b><span>מכתבים לעצמם</span></div></div>
       <div class="btns"><button class="btn wa" data-act="aWaGroup">${I.wa}הודעה לקבוצה בוואטסאפ</button></div>`;
+    h += this.vPush();
 
     h += `<h3 class="sec">חניכים <small>כתב · קיבל</small></h3><div class="list">`;
     tr.forEach(p => {
@@ -1094,9 +1174,22 @@ const A = {
       <label class="field"><span>סיסמת מנהל חדשה</span><input class="input" type="password" id="sPw" autocomplete="new-password"></label>
       <div class="btns"><button class="btn ghost small" data-act="aPw">החלפת הסיסמה</button></div>
       ${d.folderUrl ? `<div class="kv" style="margin-top:10px"><span>כל הנתונים והקבצים</span><b><a href="${esc(d.folderUrl)}" target="_blank" rel="noopener">התיקייה בדרייב ↗</a></b></div>` : ''}
+      <div class="kv"><span>קוד השרת, לעדכון ב-Apps Script</span><b><button class="link" data-act="aCopyCode" style="padding:0">העתקה</button></b></div>
       <div class="kv"><span>מסך הניהול בטלפון הזה</span><b><button class="link" data-act="aLogout" style="padding:0">יציאה</button></b></div>
       </section>`;
     return h;
+  },
+
+  vPush() {
+    const d = this.d, P = d.push;
+    if (!P) return `<h3 class="sec">התראות</h3><section class="glass"><p class="sub" style="margin:0">כדי לשלוח התראות ישירות לטלפונים צריך לעדכן את קוד השרת ב-Apps Script.</p></section>`;
+    const people = d.people.filter(p => !p.removed), on = people.filter(p => P.on.indexOf(p.id) >= 0), off = people.filter(p => P.on.indexOf(p.id) < 0);
+    return `<h3 class="sec">התראות <small>${on.length}/${people.length} הפעילו</small></h3><section class="glass">
+      ${P.ready ? '' : '<p class="err" style="margin:0 0 8px">השרת לא מצליח לחתום על התראות. כדאי לבדוק שהקוד עודכן לגרסה האחרונה.</p>'}
+      <p class="sub" style="margin:0">ההתראות נשלחות לבד: כשנפתח קלף, וכשהכתיבה נפתחת או נסגרת. כאן אפשר לשלוח גם הודעה משלך.</p>
+      ${off.length ? `<div class="miss" style="margin-top:8px"><b>עוד לא הפעילו:</b> ${off.map(p => esc(p.name)).join(', ')}</div>` : ''}
+      <label class="field"><span>הודעה לכולם</span><textarea class="input" id="pushBody" maxlength="300" rows="2" placeholder="למשל: מחר ב-20:00 נפתח הקלף האחרון 💙"></textarea></label>
+      <div class="btns"><button class="btn ghost" data-act="aPush">🔔 שליחה לכל מי שהפעיל התראות</button></div></section>`;
   },
 
   vPeople() {
@@ -1184,7 +1277,7 @@ const A = {
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank', 'noopener');
   },
   personMsg(p) {
-    return `היי ${p.name} 💌\nזה הקישור האישי שלך ל${this.d.title}:\n${this.link(p)}\n\nהקישור אישי, לא להעביר הלאה. הוא פותח את הקלפים שלך.\nטיפ: אחרי שנכנסים, ״שיתוף״ ← ״הוספה למסך הבית״.`;
+    return `היי ${p.name} 💌\nזה הקישור האישי שלך ל${this.d.title}:\n${this.link(p)}\n\nהקישור אישי, לא להעביר הלאה. הוא פותח את הקלפים שלך.\nטיפ: אחרי שנכנסים, ״שיתוף״ ← ״הוספה למסך הבית״, ומשם להפעיל 🔔 התראות כדי לדעת כשנפתח לך קלף.`;
   },
   async copy(text, ok) {
     try { await navigator.clipboard.writeText(text); toast(ok || 'הועתק ✓'); }
@@ -1410,6 +1503,21 @@ const ACT = {
   aWa: b => { const p = A.d.people.find(x => x.id === b.dataset.id); if (p) A.sendWa(A.personMsg(p)); },
   aCopy: b => { const p = A.d.people.find(x => x.id === b.dataset.id); if (p) A.copy(A.link(p), `הקישור של ${p.name} הועתק ✓`); },
   aWaGroup: () => A.sendWa(A.groupMsg()),
+  aPush: async b => {
+    const body = ($('#pushBody').value || '').trim();
+    if (!body) return toast('צריך לכתוב הודעה', true);
+    b.disabled = true;
+    try { const r = await api('adm.push', { pw: A.pw, body }); A.d = r; $('#pushBody').value = ''; toast(`נשלח ל-${r.sent} ✓`); A.render(); }
+    catch (e) { toast(errMsg(e), true); b.disabled = false; }
+  },
+  bell: () => Push.sheet(),
+  aCopyCode: () => {
+    if (!A.code) return toast('הקוד עוד נטען, נסו שוב בעוד רגע', true);
+    copyNow(A.code).then(ok => toast(ok ? `קוד השרת הועתק ✓ (${A.code.split('\n').length} שורות)` : 'לא הצלחתי להעתיק', !ok));
+  },
+  pushOn: b => Push.act(b, () => Push.enable(), 'ההתראות הופעלו ✓'),
+  pushOff: b => Push.act(b, () => Push.disable(), 'ההתראות כובו'),
+  pushTest: b => Push.act(b, () => api('push.test', { t: TOKEN }), 'נשלחה התראת ניסיון. היא תגיע תוך כמה שניות.'),
   aEdit: b => A.edit(b.dataset.id),
   aSavePerson: async b => {
     const name = $('#eName').value.trim(), role = $('#eRole .on').dataset.r;

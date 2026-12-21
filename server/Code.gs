@@ -26,14 +26,31 @@ function doGet() {
 
 function doPost(e) {
   let q;
+  OUT_ = [];
   try { q = JSON.parse((e && e.postData && e.postData.contents) || '{}'); }
   catch (err) { return out_({ ok: false, error: 'bad_request' }); }
-  try { ensureData_(); return out_(route_(q || {})); }
+  try {
+    ensureData_();
+    const r = route_(q || {});
+    flush_();                                    // notifications the change asked for
+    return out_(r);
+  }
   catch (err) { return out_({ ok: false, error: (err && err.code) || 'server', message: String((err && err.message) || err) }); }
 }
 
 // Forgot the admin password? In the Apps Script editor choose this function at the top and press Run,
 // then open the site with #admin and choose a new one. Only the owner of the script can run it.
+// Notifications: choose this function at the top of the editor and press Run, once, after pasting
+// a new version of the code. Google asks for permission to send notifications and to check the
+// time every few minutes; then deploy a new version (Deploy → Manage deployments → ✏️ → New version).
+function setupNotifications() {
+  ensureData_();
+  vapid_(true);
+  ensureTrigger_();
+  UrlFetchApp.fetch('https://www.google.com/generate_204', { muteHttpExceptions: true });
+  Logger.log('Notifications are ready. Now deploy a new version of the web app.');
+}
+
 function resetAdminPassword() {
   mutate_(d => { d.admin = null; });
   Logger.log('Admin password cleared. Open the site with #admin to choose a new one.');
@@ -296,6 +313,19 @@ function route_(q) {
 
   switch (a) {
     case 'me': return view_(d0, me0);
+    case 'note': return { ok: true, note: note_(d0, me0) };
+    case 'push.key': {
+      const V = vapid_(false) || mutateKey_();
+      return { ok: true, key: V.pub };
+    }
+    case 'push.sub': return mutate_(d => subscribe_(d, person_(d, me0.id), q));
+    case 'push.unsub': return mutate_(d => unsubscribe_(d, String(q.endpoint || '')));
+    case 'push.test': return mutate_(d => {
+      const n = ((push_(d).subs[me0.id]) || []).length;
+      if (!n) fail_('no_subs');
+      queue_(d, me0.id, 'ההתראות עובדות ✓', 'כך תדע כשנפתח קלף חדש.');
+      return { ok: true };
+    });
     case 'media': return media_(d0, me0, String(q.id || ''));
     case 'up': {
       if (d0.phase !== 'writing') fail_('closed');
@@ -327,7 +357,8 @@ function view_(d, me) {
   const t = now_();
   const res = {
     ok: true, now: t, title: d.title || DEFAULT_TITLE, phase: d.phase,
-    me: { id: me.id, name: me.name, role: me.role }
+    me: { id: me.id, name: me.name, role: me.role },
+    push: { n: ((push_(d).subs[me.id]) || []).length }
   };
   if (d.phase === 'setup') return res;
 
@@ -550,7 +581,16 @@ function admin_(a, q) {
     }
     case 'adm.phase': return mutate_(d => { setPhase_(d, String(q.phase || '')); return adminView_(d); });
     case 'adm.rule': return mutate_(d => { setRule_(d, q); return adminView_(d); });
-    case 'adm.open': return mutate_(d => { openNow_(d); return adminView_(d); });
+    case 'adm.open': return mutate_(d => { openNow_(d); revealNews_(d); return adminView_(d); });
+    case 'adm.push': return mutate_(d => {
+      const title = clean_(q.title, 80) || (d.title || DEFAULT_TITLE), body = clean_(q.body, 300);
+      if (!body) fail_('empty');
+      const to = q.to === 'trainees' ? trainees_(d) : d.people.filter(p => !p.removed);
+      to.forEach(p => queue_(d, p.id, title, body));
+      const v = adminView_(d);
+      v.sent = to.filter(p => (push_(d).subs[p.id] || []).length).length;
+      return v;
+    });
     case 'adm.person': return mutate_(d => { upsertPerson_(d, q); return adminView_(d); });
     case 'adm.remove': return mutate_(d => { removePerson_(d, q); return adminView_(d); });
     case 'adm.token': return mutate_(d => { const p = person_(d, String(q.id || '')); if (!p) fail_('not_found'); p.token = token_(); return adminView_(d); });
@@ -593,6 +633,7 @@ function adminView_(d) {
     letters: letters,
     order: d.order || null,
     reveal: { count: rs.count, N: rs.N, times: rs.times, next: rs.next, projection: rs.projection, rule: d.reveal.rule, per: per },
+    push: { on: Object.keys(push_(d).subs).filter(k => push_(d).subs[k].length), ready: !!EC_ },
     folderUrl: folderUrl
   };
 }
@@ -618,6 +659,14 @@ function setPhase_(d, phase) {
     d.reveal.log = [];
   }
   d.phase = phase;
+  push_(d).notified = 0;
+  if (phase === 'writing') {
+    d.people.filter(p => !p.removed).forEach(p => queue_(d, p.id, 'הכתיבה נפתחה ✍️', 'אפשר לכתוב עכשיו קלף לכל אחד מהצוות.'));
+  }
+  if (phase === 'viewing') {
+    const rs = revealState_(d, t), at = rs.next ? ' הראשון ייפתח ' + whenHe_(rs.next) + '.' : '';
+    trainees_(d).forEach(p => { if (((d.order || {})[p.id] || []).length) queue_(d, p.id, 'הכתיבה נסגרה 🔒', 'הקלפים שלך חתומים ומחכים.' + at); });
+  }
 }
 
 function setRule_(d, q) {
@@ -666,3 +715,211 @@ function removePerson_(d, q) {
   if (d.phase === 'viewing' && p.role === 'trainee' && !q.restore) fail_('started', 'אי אפשר להסיר חניך בשלב הפתיחה');
   p.removed = !q.restore;
 }
+
+// ---------- notifications (Web Push) ----------
+//
+// A phone that turns notifications on gives us its push address. To notify it we send that address
+// an empty message signed with our key (VAPID, RFC 8292); the phone then asks us (action 'note')
+// what to show. Empty messages need no encryption, which Apps Script can't do; the signature is
+// ECDSA P-256, done here with BigInt.
+
+let OUT_ = [];
+const PUSH_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com)(:\d+)?\//i;
+
+function push_(d) {
+  if (!d.push) d.push = { subs: {}, msg: {}, notified: 0 };
+  d.push.subs = d.push.subs || {};
+  d.push.msg = d.push.msg || {};
+  return d.push;
+}
+
+// What a phone shows for the push it just got: the latest message for that person.
+function note_(d, me) {
+  const m = push_(d).msg[me.id];
+  if (m && now_() - m.at < 3 * 86400000) return { title: m.title, body: m.body };
+  return { title: d.title || DEFAULT_TITLE, body: 'יש משהו חדש בשבילך.' };
+}
+
+function queue_(d, pid, title, body) {
+  const P = push_(d);
+  P.msg[pid] = { title: title, body: body, at: now_() };
+  (P.subs[pid] || []).forEach(s => OUT_.push(s.e));
+}
+
+function subscribe_(d, me, q) {
+  const e = String((q.sub && q.sub.endpoint) || q.endpoint || '');
+  if (!PUSH_HOSTS.test(e) || e.length > 1000) fail_('bad_endpoint');
+  const P = push_(d);
+  Object.keys(P.subs).forEach(k => { P.subs[k] = P.subs[k].filter(s => s.e !== e); });   // a phone belongs to one person
+  const list = (P.subs[me.id] = P.subs[me.id] || []);
+  list.push({ e: e, at: now_() });
+  while (list.length > 5) list.shift();
+  const site = String(q.site || '');
+  if (/^https:\/\/[^\s]{4,200}$/.test(site)) P.site = site;
+  try { ensureTrigger_(); } catch (err) { /* setupNotifications() does it from the editor */ }
+  return { ok: true, n: list.length };
+}
+
+function unsubscribe_(d, e) {
+  const P = push_(d);
+  Object.keys(P.subs).forEach(k => { P.subs[k] = P.subs[k].filter(s => s.e !== e); if (!P.subs[k].length) delete P.subs[k]; });
+  return { ok: true };
+}
+
+// New cards since the last notification: tell each trainee who got one.
+function revealNews_(d) {
+  if (d.phase !== 'viewing') return;
+  const P = push_(d), rs = revealState_(d, now_());
+  const was = Math.min(P.notified || 0, rs.count);
+  if (rs.count > was) {
+    const sees = (pid, id) => id === 'L' ? hasLetter_(d, pid) : !!(cardById_(d, id) && !cardById_(d, id).hidden);
+    trainees_(d).forEach(p => {
+      const ord = (d.order && d.order[p.id]) || [];
+      const fresh = ord.slice(was, Math.min(rs.count, ord.length)).filter(id => sees(p.id, id));
+      if (!fresh.length) return;
+      const left = ord.slice(rs.count).filter(id => sees(p.id, id)).length;
+      if (fresh.length === 1 && fresh[0] === 'L') queue_(d, p.id, 'המכתב שכתבת לעצמך נפתח ✉️', 'לחיצה לפתיחה.');
+      else queue_(d, p.id, fresh.length > 1 ? fresh.length + ' קלפים חדשים מחכים לך 🎴' : 'קלף חדש מחכה לך 🎴',
+        left ? (left === 1 ? 'עוד קלף אחד בדרך. ' : 'עוד ' + left + ' בדרך. ') + 'לחיצה לפתיחה.' : 'זה האחרון. לחיצה לפתיחה.');
+    });
+  }
+  P.notified = rs.count;
+}
+
+// Runs every few minutes (a time trigger): notices the cards that opened on schedule.
+function pushTick() {
+  OUT_ = [];
+  const d0 = load_();
+  if (d0.phase !== 'viewing') return;
+  if (revealState_(d0, now_()).count === ((d0.push && d0.push.notified) || 0)) return;
+  mutate_(d => revealNews_(d));
+  flush_();
+}
+
+function ensureTrigger_() {
+  if (ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'pushTick')) return;
+  ScriptApp.newTrigger('pushTick').timeBased().everyMinutes(5).create();
+}
+
+function whenHe_(ms) {
+  const day = localDay_(ms), hm = Utilities.formatDate(new Date(ms), TZ, 'HH:mm');
+  if (day === localDay_(now_())) return 'היום ב־' + hm;
+  if (day === localDay_(now_() + 86400000)) return 'מחר ב־' + hm;
+  return 'ב־' + Utilities.formatDate(new Date(ms), TZ, 'd.M') + ' ב־' + hm;
+}
+
+// Send what was queued. Addresses the push service says are gone (404/410) are forgotten.
+function flush_() {
+  const list = OUT_.filter((e, i, a) => a.indexOf(e) === i);
+  OUT_ = [];
+  if (!list.length || !EC_) return 0;
+  let V;
+  try { V = vapid_(false); } catch (err) { return 0; }
+  if (!V) return 0;
+  const site = (function () { try { const d = load_(); return (d.push && d.push.site) || ''; } catch (err) { return ''; } })();
+  const jwt = {};
+  const reqs = list.map(e => {
+    const aud = e.match(/^https:\/\/[^/]+/)[0];
+    if (!jwt[aud]) jwt[aud] = vapidJwt_(aud, site, V);
+    return { url: e, method: 'post', payload: '', muteHttpExceptions: true, followRedirects: false,
+      headers: { Authorization: 'vapid t=' + jwt[aud] + ', k=' + V.pub, TTL: '86400', Urgency: 'high' } };
+  });
+  let res = [];
+  try { res = UrlFetchApp.fetchAll(reqs); } catch (err) { Logger.log('push failed: ' + err); return 0; }
+  const gone = [];
+  let ok = 0;
+  res.forEach((r, i) => {
+    const c = r.getResponseCode();
+    if (c >= 200 && c < 300) ok++;
+    else if (c === 404 || c === 410) gone.push(list[i]);
+    else Logger.log('push ' + c + ' ' + list[i].slice(0, 60) + ': ' + String(r.getContentText()).slice(0, 200));
+  });
+  if (gone.length) { try { mutate_(d => { gone.forEach(e => unsubscribe_(d, e)); }); } catch (err) { /* next time */ } }
+  return ok;
+}
+
+// The signing key, made once and kept in Script Properties (never in the data file).
+function vapid_(make) {
+  const p = props_(), D = p.getProperty('VAPID_D'), pub = p.getProperty('VAPID_PUB');
+  if (D && pub) return { d: D, pub: pub };
+  if (!make || !EC_) return null;
+  const d = EC_.randScalar(), P = EC_.mul(d, EC_.G);
+  const v = { d: EC_.hex(d), pub: b64u_([4].concat(EC_.bytes(P[0]), EC_.bytes(P[1]))) };
+  p.setProperty('VAPID_D', v.d);
+  p.setProperty('VAPID_PUB', v.pub);
+  return v;
+}
+// Made under the lock, so two phones asking at once get the same key.
+function mutateKey_() {
+  if (!EC_) fail_('no_push');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(25000)) fail_('busy');
+  try { return vapid_(true); } finally { lock.releaseLock(); }
+}
+
+function b64u_(bytes) { return Utilities.base64EncodeWebSafe(bytes).replace(/=+$/, ''); }
+
+function vapidJwt_(aud, site, V) {
+  const enc = o => Utilities.base64EncodeWebSafe(JSON.stringify(o), Utilities.Charset.UTF_8).replace(/=+$/, '');
+  const head = enc({ typ: 'JWT', alg: 'ES256' }) + '.' + enc({ aud: aud, exp: Math.floor(now_() / 1000) + 12 * 3600, sub: site || 'https://github.com/' });
+  const h = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, head, Utilities.Charset.UTF_8);
+  return head + '.' + b64u_(EC_.sign(h, EC_.big(V.d)));
+}
+
+// ECDSA on the P-256 curve. No BigInt literals, so the file still loads where BigInt is missing.
+const EC_ = (function () {
+  if (typeof BigInt !== 'function') return null;
+  const B = BigInt, Z = B(0), O = B(1), T2 = B(2), T3 = B(3);
+  const p = B('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+  const n = B('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+  const G = [B('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+    B('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')];
+  const mod = (a, m) => { const r = a % m; return r < Z ? r + m : r; };
+  function inv(a, m) {
+    let r0 = mod(a, m), r1 = m, s0 = O, s1 = Z;
+    while (r1 !== Z) { const q = r0 / r1; let t = r0 - q * r1; r0 = r1; r1 = t; t = s0 - q * s1; s0 = s1; s1 = t; }
+    return mod(s0, m);
+  }
+  function dbl(P) {
+    if (!P || P[1] === Z) return null;
+    const l = mod((T3 * P[0] * P[0] - T3) * inv(T2 * P[1], p), p);
+    const x = mod(l * l - T2 * P[0], p);
+    return [x, mod(l * (P[0] - x) - P[1], p)];
+  }
+  function add(P, Q) {
+    if (!P) return Q;
+    if (!Q) return P;
+    if (P[0] === Q[0]) return mod(P[1] + Q[1], p) === Z ? null : dbl(P);
+    const l = mod((Q[1] - P[1]) * inv(Q[0] - P[0], p), p);
+    const x = mod(l * l - P[0] - Q[0], p);
+    return [x, mod(l * (P[0] - x) - P[1], p)];
+  }
+  function mul(k, P) {
+    let R = null, A = P;
+    while (k > Z) { if (k & O) R = add(R, A); A = dbl(A); k = k >> O; }
+    return R;
+  }
+  const hex = x => x.toString(16).padStart(64, '0');
+  const big = h => B('0x' + h);
+  const fromBytes = a => big(a.map(b => ((b & 255) + 256).toString(16).slice(1)).join(''));
+  const bytes = x => hex(x).match(/../g).map(h => { const v = parseInt(h, 16); return v > 127 ? v - 256 : v; });
+  // 32 random bytes from Java's secure random (inside getUuid), hashed together.
+  function randScalar() {
+    for (;;) {
+      const seed = [Utilities.getUuid(), Utilities.getUuid(), Utilities.getUuid(), Date.now(), Math.random()].join('|');
+      const k = fromBytes(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, seed, Utilities.Charset.UTF_8));
+      if (k > Z && k < n) return k;
+    }
+  }
+  function sign(hash, d) {
+    const z = fromBytes(hash);
+    for (;;) {
+      const k = randScalar(), R = mul(k, G), r = mod(R[0], n);
+      if (r === Z) continue;
+      const s = mod(inv(k, n) * (z + r * d), n);
+      if (s === Z) continue;
+      return bytes(r).concat(bytes(s));
+    }
+  }
+  return { G: G, mul: mul, sign: sign, randScalar: randScalar, hex: hex, big: big, bytes: bytes };
+})();

@@ -28,6 +28,8 @@ function loadServer(opts = {}) {
   const props = new Map();
   let clock = null;
   let sleeps = 0;
+  const fetched = [], triggers = [];
+  let pushStatus = () => 201;                    // what the push service answers, per endpoint
   let flaky = 0, down = false;                   // Drive failing for the next n lookups, or for now
   const hiccup = () => {
     if (down) throw new Error('Service error: Drive');
@@ -89,6 +91,7 @@ function loadServer(opts = {}) {
       sleep: () => { sleeps++; },
       base64Decode: s => toBytes(Buffer.from(String(s), 'base64')),
       base64Encode: b => (typeof b === 'string' ? Buffer.from(b, 'utf8') : fromBytes(b)).toString('base64'),
+      base64EncodeWebSafe: b => (typeof b === 'string' ? Buffer.from(b, 'utf8') : fromBytes(b)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'),
       newBlob: (bytes, mime, name) => blob(fromBytes(bytes), mime, name),
       computeDigest: (alg, s) => toBytes(crypto.createHash('sha256').update(String(s), 'utf8').digest()),
       DigestAlgorithm: { SHA_256: 'SHA_256' },
@@ -102,6 +105,14 @@ function loadServer(opts = {}) {
       })
     },
     Logger: { log: () => {} },
+    UrlFetchApp: {
+      fetch: () => ({ getResponseCode: () => 204, getContentText: () => '' }),
+      fetchAll: reqs => reqs.map(r => { fetched.push(r); const c = pushStatus(r.url); return { getResponseCode: () => c, getContentText: () => '' }; })
+    },
+    ScriptApp: {
+      getProjectTriggers: () => triggers.map(h => ({ getHandlerFunction: () => h })),
+      newTrigger: h => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => { triggers.push(h); } }) }) })
+    },
     LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => !opts.lockBusy, releaseLock() {} }) },
     ContentService: {
       createTextOutput: s => ({ setMimeType() { return this; }, getContent: () => s }),
@@ -123,6 +134,9 @@ function loadServer(opts = {}) {
     data: () => JSON.parse(files.get(props.get('DATA_ID')).buf.toString('utf8')),
     staleReads: n => { files.get(props.get('DATA_ID')).stale = n; },
     sleeps: () => sleeps,
+    fetched,
+    triggers,
+    pushStatus: f => { pushStatus = f; },
     flaky: n => { flaky = n; },
     down: v => { down = !!v; },
     props,

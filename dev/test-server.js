@@ -342,6 +342,83 @@ test("a hidden card keeps its turn, and the countdown skips to the next card the
   assert.equal(g.next, null);
 });
 
+test('notifications: a valid signed push to each phone, for writing, reveals, tests and admin messages', () => {
+  const crypto = require('crypto');
+  const S10 = loadServer();
+  S10.setNow(T0);
+  let B = ok(S10.call({ a: 'adm.claim', pw: PW }));
+  const tk = n => B.people.find(p => p.name === n).token, id = n => B.people.find(p => p.name === n).id;
+  const APPLE = 'https://web.push.apple.com/QAbc123', FCM = 'https://fcm.googleapis.com/fcm/send/xyz';
+  const key = ok(S10.call({ a: 'push.key', t: tk('נדב') })).key;
+  assert.equal(ok(S10.call({ a: 'push.key', t: tk('רותם') })).key, key);          // one key for everyone
+  err(S10.call({ a: 'push.sub', t: tk('נדב'), sub: { endpoint: 'https://evil.example.com/x' } }), 'bad_endpoint');
+  ok(S10.call({ a: 'push.sub', t: tk('נדב'), sub: { endpoint: APPLE }, site: 'https://idoomri2001-design.github.io/team-b-farewell/' }));
+  ok(S10.call({ a: 'push.sub', t: tk('רותם'), sub: { endpoint: FCM } }));
+  assert.deepEqual(S10.triggers, ['pushTick']);
+  assert.equal(ok(S10.call({ a: 'me', t: tk('נדב') })).push.n, 1);
+
+  // the test push: one request, signed so that the public key verifies it
+  ok(S10.call({ a: 'push.test', t: tk('נדב') }));
+  assert.equal(S10.fetched.length, 1);
+  const r = S10.fetched[0];
+  assert.equal(r.url, APPLE);
+  assert.equal(r.payload, '');
+  const m = /^vapid t=([^,]+), k=(.+)$/.exec(r.headers.Authorization);
+  assert.ok(m && m[2] === key);
+  const [h, c, sig] = m[1].split('.');
+  const claims = JSON.parse(Buffer.from(c, 'base64url').toString());
+  assert.equal(claims.aud, 'https://web.push.apple.com');
+  assert.equal(claims.sub, 'https://idoomri2001-design.github.io/team-b-farewell/');
+  assert.ok(claims.exp > T0 / 1000);
+  const pub = Buffer.from(key, 'base64url');
+  assert.equal(pub.length, 65);
+  const jwk = { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') };
+  assert.ok(crypto.verify('sha256', Buffer.from(h + '.' + c), { key: crypto.createPublicKey({ key: jwk, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+  assert.equal(ok(S10.call({ a: 'note', t: tk('נדב') })).note.title, 'ההתראות עובדות ✓');
+
+  // writing opens: everyone with notifications hears
+  S10.fetched.length = 0;
+  ok(S10.call({ a: 'adm.phase', pw: PW, phase: 'writing' }));
+  assert.deepEqual(S10.fetched.map(x => x.url).sort(), [APPLE, FCM].sort());
+  assert.equal(ok(S10.call({ a: 'note', t: tk('רותם') })).note.title, 'הכתיבה נפתחה ✍️');
+  ['רותם', 'שקד'].forEach(n => ok(S10.call({ a: 'save', t: tk(n), to: id('נדב'), text: 'מ' + n })));
+
+  // writing closes, then the 20:00 reveal is noticed by the timer, once
+  S10.fetched.length = 0;
+  ok(S10.call({ a: 'adm.phase', pw: PW, phase: 'viewing' }));
+  assert.deepEqual(S10.fetched.map(x => x.url), [APPLE]);                       // רותם got no cards
+  assert.match(ok(S10.call({ a: 'note', t: tk('נדב') })).note.body, /היום ב־20:00/);
+  S10.fetched.length = 0;
+  S10.setNow(il(2026, 12, 21, 19, 58)); S10.ctx.pushTick();
+  assert.equal(S10.fetched.length, 0);
+  S10.setNow(il(2026, 12, 21, 20, 3)); S10.ctx.pushTick();
+  assert.deepEqual(S10.fetched.map(x => x.url), [APPLE]);
+  const n1 = ok(S10.call({ a: 'note', t: tk('נדב') })).note;
+  assert.equal(n1.title, 'קלף חדש מחכה לך 🎴');
+  assert.match(n1.body, /עוד קלף אחד בדרך/);
+  S10.ctx.pushTick();
+  assert.equal(S10.fetched.length, 1);                                           // not twice
+
+  // "open now" notifies at once; a phone that is gone (410) is forgotten
+  S10.fetched.length = 0;
+  S10.pushStatus(u => (u === APPLE ? 410 : 201));
+  ok(S10.call({ a: 'adm.open', pw: PW }));
+  assert.deepEqual(S10.fetched.map(x => x.url), [APPLE]);
+  assert.equal(ok(S10.call({ a: 'me', t: tk('נדב') })).push.n, 0);
+  S10.pushStatus(() => 201);
+
+  // a message from the admin to everyone; the admin sees who has notifications
+  S10.fetched.length = 0;
+  const v = ok(S10.call({ a: 'adm.push', pw: PW, body: 'מחר בבוקר מסדר' }));
+  assert.equal(v.sent, 1);
+  assert.deepEqual(v.push.on, [id('רותם')]);
+  assert.deepEqual(S10.fetched.map(x => x.url), [FCM]);
+  assert.equal(ok(S10.call({ a: 'note', t: tk('רותם') })).note.body, 'מחר בבוקר מסדר');
+  err(S10.call({ a: 'adm.push', pw: PW, body: ' ' }), 'empty');
+  ok(S10.call({ a: 'push.unsub', t: tk('רותם'), endpoint: FCM }));
+  err(S10.call({ a: 'push.test', t: tk('רותם') }), 'no_subs');
+});
+
 test('a busy lock answers "busy" rather than crashing', () => {
   const S4 = loadServer({ lockBusy: true });
   err(S4.call({ a: 'adm.claim', pw: PW }), 'busy');

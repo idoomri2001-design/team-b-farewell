@@ -1,0 +1,13 @@
+{
+  "name": "צוות ב׳ נפרדים",
+  "short_name": "צוות ב׳",
+  "dir": "rtl",
+  "lang": "he",
+  "display": "standalone",
+  "background_color": "#06122a",
+  "theme_color": "#06122a",
+  "icons": [
+    { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
