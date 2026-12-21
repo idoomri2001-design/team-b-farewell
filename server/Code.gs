@@ -746,15 +746,39 @@ function admin_(a, q) {
       return view(d);
     });
     case 'adm.team.del': return mutate_(d => {
+      const X = T(d);
       if (d.teamOrder.length < 2) fail_('last_team');
-      if (d.people.some(p => p.role === 'trainee' && p.team === tid) || d.cards.some(c => cardTeam_(d, c) === tid)) fail_('not_empty', 'יש בצוות הזה חניכים. מסירים אותם קודם.');
-      delete d.teams[tid];
-      d.teamOrder = d.teamOrder.filter(id => id !== tid);
-      d.people.forEach(p => { if (p.role === 'staff') p.teams = (p.teams || []).filter(x => x !== tid); });
+      // The name typed again: nothing is deleted by a slip of the finger.
+      if (String(q.confirm || '') !== X.name) fail_('confirm');
+      deleteTeam_(d, tid);
       return adminView_(d, au, d.teamOrder[0]);
     });
     default: fail_('bad_action');
   }
+}
+
+// A whole team goes: its trainees with their links, the cards to and from them, their letters and
+// files, and its staff who write for no other team. Staff of other teams just lose this one.
+function deleteTeam_(d, tid) {
+  const gone = {};
+  d.people.forEach(p => {
+    if (p.role === 'trainee' ? p.team === tid : (p.teams || []).length === 1 && p.teams[0] === tid) gone[p.id] = true;
+  });
+  const files = [];
+  d.cards = d.cards.filter(c => {
+    if (!gone[c.to] && !gone[c.from] && cardTeam_(d, c) !== tid) return true;
+    (c.photos || []).concat(c.audio ? [c.audio] : []).forEach(id => files.push(id));
+    return false;
+  });
+  Object.keys(d.media).forEach(id => { if (gone[d.media[id].owner]) files.push(id); });
+  trash_(d, files.filter((id, i, a) => a.indexOf(id) === i));
+  Object.keys(gone).forEach(id => { delete d.letters[id]; });
+  const P = push_(d);
+  Object.keys(gone).forEach(id => { delete P.subs[id]; delete P.msg[id]; });
+  d.people = d.people.filter(p => !gone[p.id]);
+  d.people.forEach(p => { if (p.role === 'staff') p.teams = (p.teams || []).filter(x => x !== tid); });
+  delete d.teams[tid];
+  d.teamOrder = d.teamOrder.filter(id => id !== tid);
 }
 
 // Whom an admin may manage while looking at team tid: its members; the owner also any staff member.

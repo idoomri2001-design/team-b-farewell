@@ -124,6 +124,7 @@ const ERRS = {
   shared: 'איש הסגל הזה משויך גם לצוותים אחרים. רק המנהל הראשי יכול לשנות את זה.',
   not_empty: 'יש בצוות הזה חניכים. מסירים אותם קודם.',
   last_team: 'אי אפשר למחוק את הצוות האחרון.',
+  confirm: 'השם לא תואם. הצוות לא נמחק.',
   bad_action: 'צריך לעדכן את קוד השרת כדי להשתמש בזה.'
 };
 function E(code, message) { const e = new Error(message || code); e.code = code; return e; }
@@ -1238,7 +1239,8 @@ const A = {
       <div class="btns"><button class="btn ghost small" data-act="aTeamPw" data-id="${esc(t.id)}">שמירת הסיסמה</button>${t.pw ? `<button class="btn ghost small danger" data-act="aTeamPwOff" data-id="${esc(t.id)}">ביטול הסיסמה</button>` : ''}</div>
       <div class="kv" style="margin-top:14px"><span>קישור הניהול למפקד</span><b><button class="link" data-act="aCopyText" data-text="${esc(url)}" style="padding:0">העתקה</button></b></div>
       <p class="note">רק אם מישהו אחר מנהל את הצוות הזה. הסיסמה שלך נכנסת לכל הצוותים בכל מקרה. את הסיסמה שולחים למפקד בנפרד מהקישור. עם הסיסמה הוא רואה ומנהל רק את ${esc(t.name)}: אנשים, קלפים, שלבים ותזמון.</p>
-      ${t.n === 0 && this.teams().length > 1 ? `<div class="btns"><button class="btn ghost danger" data-act="aTeamDel" data-id="${esc(t.id)}">מחיקת הצוות</button></div>` : ''}`);
+      ${this.teams().length > 1 ? `<div class="btns"><button class="btn ghost danger" data-act="aTeamDel" data-id="${esc(t.id)}">מחיקת הצוות וכל מה שבו</button></div>
+      <p class="note" style="margin-bottom:0">נמחקים החניכים של הצוות והקישורים שלהם, כל הקלפים אליהם ומהם, המכתבים והתמונות. סגל שכותב גם לצוותים אחרים נשאר שם. אי אפשר לבטל.</p>` : ''}`);
   },
 
   vPush() {
@@ -1629,7 +1631,13 @@ const ACT = {
     if (await A.act('adm.team.pw', { team: b.dataset.id, next }, 'הסיסמה של המפקד נשמרה ✓')) closeSheet(true);
   },
   aTeamPwOff: async b => { if (confirm('לבטל את סיסמת המפקד? הוא לא יוכל להיכנס יותר.') && await A.act('adm.team.pw', { team: b.dataset.id, clear: true }, 'הסיסמה בוטלה')) closeSheet(true); },
-  aTeamDel: async b => { if (confirm('למחוק את הצוות?') && await A.act('adm.team.del', { team: b.dataset.id }, 'הצוות נמחק')) closeSheet(true); },
+  aTeamDel: async b => {
+    const name = A.teamName(b.dataset.id);
+    const typed = prompt(`למחוק את ${name} עם כל החניכים והקלפים שבו? אי אפשר לבטל.\nלאישור, כתבו את שם הצוות: ${name}`);
+    if (typed == null) return;
+    if (typed.trim() !== name) return toast('השם לא תואם. הצוות לא נמחק.', true);
+    if (await A.act('adm.team.del', { team: b.dataset.id, confirm: name }, `${name} נמחק`)) closeSheet(true);
+  },
   aJoin: async b => {
     const p = A.d.people.find(x => x.id === b.dataset.id);
     if (p) await A.act('adm.person', { id: p.id, name: p.name, role: 'staff', teams: (p.teams || []).concat([A.tid()]) }, `${p.name} כותב עכשיו גם ל${A.teamName(A.tid())} ✓`);
