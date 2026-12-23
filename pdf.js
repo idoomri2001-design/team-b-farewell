@@ -388,12 +388,15 @@ const Pdf = (() => {
       });
       await emit(c, x);
     }
-    // A team photo, if one was put in the site for this team: team/<id>.jpg, listed in team/photos.json.
+    // A team photo, if one was put in the site for this team (team/photos.json).
     if (team && team.id) {
       let img = null;
       try {
-        const list = await (await fetch('team/photos.json', { cache: 'no-cache' })).json();   // the teams that have a photo
-        const r = list.includes(team.id) ? await fetch(`team/${encodeURIComponent(team.id)}.jpg`, { cache: 'no-cache' }) : { ok: false };
+        // team/photos.json: the team's name, without the word "צוות" and marks ("צוות א׳" → "א"), to its photo
+        const map = await (await fetch('team/photos.json', { cache: 'no-cache' })).json();
+        const key = String(team.name || '').replace(/צוות/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+        const file = map[key] || map[team.id];
+        const r = file ? await fetch('team/' + encodeURIComponent(file), { cache: 'no-cache' }) : { ok: false };
         if (r.ok && !/text\/html/.test(r.headers.get('content-type') || '')) img = await bitmap(await r.blob());
       } catch (e) { /* no photo: no page */ }
       if (img) {
