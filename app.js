@@ -1497,7 +1497,7 @@ const A = {
   vSched() {
     const d = this.d, R = d.reveal, rule = R.rule, viewing = d.phase === 'viewing';
     const can = (d.caps || []).includes('end'), endMode = rule.mode === 'end';
-    const mode = this.schedMode || (endMode ? 'end' : 'daily');
+    const mode = !can ? 'daily' : this.schedMode || (endMode ? 'end' : 'daily');   // the end-date mode only shows once the server has it
     const pad = n => String(n).padStart(2, '0');
     const dval = ms => { const x = new Date(ms); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
     const tval = ms => { const x = new Date(ms); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
@@ -1514,8 +1514,8 @@ const A = {
       <p class="sub" style="margin:4px 0 0">${esc(status)}</p>
       ${viewing && R.next && R.next - serverNow() < 864e5 ? `<div class="count" style="font-size:30px" data-cd="${R.next}">${countdown(R.next - serverNow())}</div>` : ''}
       ${viewing && R.N ? `<div class="bar2"><i style="width:${(R.count / R.N) * 100}%"></i></div>` : ''}</section>`;
-    h += `<section class="glass" style="margin-top:12px">
-      <div class="field" style="margin-top:0"><span>איך נפתחים הקלפים</span><div class="seg" id="sMode"><button data-m="daily" class="${mode === 'daily' ? 'on' : ''}" data-act="aSchedMode">כל יום בשעה קבועה</button><button data-m="end" class="${mode === 'end' ? 'on' : ''}" data-act="aSchedMode">עד תאריך סיום</button></div></div>`;
+    h += `<section class="glass" style="margin-top:12px">${!can ? '' : `
+      <div class="field" style="margin-top:0"><span>איך נפתחים הקלפים</span><div class="seg" id="sMode"><button data-m="daily" class="${mode === 'daily' ? 'on' : ''}" data-act="aSchedMode">כל יום בשעה קבועה</button><button data-m="end" class="${mode === 'end' ? 'on' : ''}" data-act="aSchedMode">עד תאריך סיום</button></div></div>`}`;
     if (mode === 'end') {
       h += can ? `<p class="sub" style="margin:10px 0 0">הקלפים מתפזרים באופן שווה על שעות היום, מסגירת הכתיבה ועד הסיום. המכתב לעצמי נפתח לכולם יחד, ברגע הסיום.</p>
         <div class="row2"><label class="field"><span>תאריך הסיום</span><input class="input" type="date" id="sEndD" value="${dval(endAt)}" style="direction:ltr;text-align:right"></label>
