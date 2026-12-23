@@ -987,7 +987,7 @@ const T = {
       const L = V.cards.find(c => c.letter);
       const blob = await Pdf.build({
         title: COURSE, name: d.me.name, cards, letter: L ? { text: L.text, at: L.at } : null,
-        image: id => Media.blob(id), progress
+        team: d.team, image: id => Media.blob(id), progress
       });
       return { blob, name: pdfName(COURSE, d.me.name) };
     });
@@ -1309,6 +1309,7 @@ const A = {
 
   // helpers
   sup() { return !this.d.scope || !!this.d.scope.sup; },
+  teamOf(pid) { const p = this.d.people.find(x => x.id === pid), id = (p && p.team) || this.tid() || 'b'; return { id, name: this.teamName(id) }; },
   tid() { return this.d.scope ? this.d.scope.team : null; },
   teams() { return this.d.teams || []; },
   teamName(id) { const t = this.teams().find(x => x.id === id); return t ? t.name : ''; },
@@ -1589,7 +1590,7 @@ const A = {
     if (!P) return;
     await PdfUI.make(btn, async progress => {
       const blob = await Pdf.build({
-        title: COURSE, name: P.name, letter: null,
+        title: COURSE, name: P.name, letter: null, team: this.teamOf(P.id),
         cards: P.cards.map(c => { const w = this.d.people.find(p => p.id === c.from); return { from: this.name(c.from), staff: w && w.role === 'staff', text: c.text, photos: c.photos || [], at: null }; }),
         image: id => Media.blob(id, true), progress
       });

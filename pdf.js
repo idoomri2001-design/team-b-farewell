@@ -118,7 +118,7 @@ const Pdf = (() => {
 
   const dateHe = ms => new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', day: 'numeric', month: 'numeric', year: 'numeric' }).format(new Date(ms));
 
-  function coverPage(x, meta) {
+  function darkBg(x) {
     const g = x.createLinearGradient(0, 0, W, H);
     g.addColorStop(0, '#1c4e80');
     g.addColorStop(0.55, '#1a245c');
@@ -148,6 +148,40 @@ const Pdf = (() => {
     x.stroke();
     x.fillStyle = 'rgba(210,228,255,.75)';
     [[104, 104], [W - 104, 104], [104, H - 104], [W - 104, H - 104]].forEach(([a, b]) => star(x, a, b, 13));
+  }
+
+  // The team photo, whole (nobody cut out of the frame), right after the cover.
+  function teamPage(x, img, team, title) {
+    darkBg(x);
+    x.textAlign = 'center';
+    x.fillStyle = 'rgba(214,230,252,.7)';
+    x.font = `600 34px ${SANS}`;
+    x.fillText('הצוות', W / 2, 250);
+    const bx = M - 20, by = 300, bw = W - 2 * bx, bh = 1060;
+    const s = Math.min(bw / img.width, bh / img.height), dw = img.width * s, dh = img.height * s;
+    const dx = (W - dw) / 2, dy = by + (bh - dh) / 2;
+    x.save();
+    x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 40; x.shadowOffsetY = 14;
+    x.fillStyle = '#e9eff7';
+    rr(x, dx - 14, dy - 14, dw + 28, dh + 28, 24);
+    x.fill();
+    x.restore();
+    x.save();
+    rr(x, dx, dy, dw, dh, 14);
+    x.clip();
+    x.drawImage(img, dx, dy, dw, dh);
+    x.restore();
+    const cy = dy + dh + 120;
+    x.fillStyle = '#ffffff';
+    fitFont(x, team, 700, 76, SERIF, W - 2 * M);
+    x.fillText(team, W / 2, cy);
+    x.fillStyle = 'rgba(214,230,252,.75)';
+    x.font = `500 40px ${SANS}`;
+    x.fillText(title, W / 2, cy + 70);
+  }
+
+  function coverPage(x, meta) {
+    darkBg(x);
 
     // the two emblems with the motto between them
     if (meta.emblems) {
@@ -332,14 +366,14 @@ const Pdf = (() => {
     return new Blob(chunks, { type: 'application/pdf' });
   }
 
-  async function build({ title, name, cards, letter, image, progress = () => {} }) {
+  async function build({ title, name, cards, letter, image, team, progress = () => {} }) {
     await fontsReady();
     const meta = { title, name };
     const pages = [];
     let num = 0;
-    const emit = async (c, x) => {
+    const emit = async (c, x, bare) => {
       num++;
-      if (num > 1) footer(x, meta, num);
+      if (num > 1 && !bare) footer(x, meta, num);
       pages.push(await toJpeg(c));
     };
     progress('מכין את השער…');
@@ -353,6 +387,21 @@ const Pdf = (() => {
         range: dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : ''
       });
       await emit(c, x);
+    }
+    // A team photo, if one was put in the site for this team: team/<id>.jpg, listed in team/photos.json.
+    if (team && team.id) {
+      let img = null;
+      try {
+        const list = await (await fetch('team/photos.json', { cache: 'no-cache' })).json();   // the teams that have a photo
+        const r = list.includes(team.id) ? await fetch(`team/${encodeURIComponent(team.id)}.jpg`, { cache: 'no-cache' }) : { ok: false };
+        if (r.ok && !/text\/html/.test(r.headers.get('content-type') || '')) img = await bitmap(await r.blob());
+      } catch (e) { /* no photo: no page */ }
+      if (img) {
+        const [c, x] = canvas();
+        teamPage(x, img, team.name || '', title);
+        if (img.close) img.close();
+        await emit(c, x, true);
+      }
     }
     for (let i = 0; i < cards.length; i++) {
       const cd = cards[i];
