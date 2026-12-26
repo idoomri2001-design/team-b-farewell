@@ -153,13 +153,18 @@ const Pdf = (() => {
   // The team photo, whole (nobody cut out of the frame), right after the cover.
   function teamPage(x, img, team, title) {
     darkBg(x);
+    // the photo whole (nobody cut out of the frame), the words above it, the two centred on the page together
+    const bw = W - 2 * (M - 20), bh = 1100;
+    const k = Math.min(bw / img.width, bh / img.height), dw = img.width * k, dh = img.height * k;
+    const top = Math.round((H - (260 + dh)) / 2), dx = (W - dw) / 2, dy = top + 260;
     x.textAlign = 'center';
-    x.fillStyle = 'rgba(214,230,252,.7)';
-    x.font = `600 34px ${SANS}`;
-    x.fillText('הצוות', W / 2, 250);
-    const bx = M - 20, by = 300, bw = W - 2 * bx, bh = 1060;
-    const s = Math.min(bw / img.width, bh / img.height), dw = img.width * s, dh = img.height * s;
-    const dx = (W - dw) / 2, dy = by + (bh - dh) / 2;
+    x.fillStyle = '#ffffff';
+    fitFont(x, team, 700, 84, SERIF, W - 2 * M);
+    x.fillText(team, W / 2, top + 70);
+    x.fillStyle = 'rgba(214,230,252,.75)';
+    x.font = `500 40px ${SANS}`;
+    x.fillText(title, W / 2, top + 140);
+    divider(x, top + 196, 400, '#cfe3ff');
     x.save();
     x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 40; x.shadowOffsetY = 14;
     x.fillStyle = '#e9eff7';
@@ -171,14 +176,9 @@ const Pdf = (() => {
     x.clip();
     x.drawImage(img, dx, dy, dw, dh);
     x.restore();
-    const cy = dy + dh + 120;
-    x.fillStyle = '#ffffff';
-    fitFont(x, team, 700, 76, SERIF, W - 2 * M);
-    x.fillText(team, W / 2, cy);
-    x.fillStyle = 'rgba(214,230,252,.75)';
-    x.font = `500 40px ${SANS}`;
-    x.fillText(title, W / 2, cy + 70);
   }
+
+
 
   function coverPage(x, meta) {
     darkBg(x);
@@ -218,14 +218,14 @@ const Pdf = (() => {
       x.fillText(meta.team, W / 2, 1040);
     }
     x.fillStyle = '#ffffff';
-    fitFont(x, meta.name, 700, 66, SANS, W - 2 * M);
-    x.fillText(meta.name, W / 2, meta.team ? 1146 : 1080);
-    divider(x, 1206, 460, '#cfe3ff');
+    fitFont(x, meta.name, 700, 100, SANS, W - 2 * M);
+    x.fillText(meta.name, W / 2, meta.team ? 1172 : 1100);
+    divider(x, 1236, 460, '#cfe3ff');
     // dates read left to right: start – end
-    if (meta.range) { x.save(); x.direction = 'ltr'; x.font = `400 32px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.7)'; x.fillText(meta.range, W / 2, 1268); x.restore(); }
+    if (meta.range) { x.save(); x.direction = 'ltr'; x.font = `400 32px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.7)'; x.fillText(meta.range, W / 2, 1298); x.restore(); }
     // the course's line of poetry, low on the cover
     if (meta.quote) {
-      const q = meta.quote, y0 = 1440, lh = 66;
+      const q = meta.quote, y0 = 1460, lh = 66;
       x.fillStyle = 'rgba(210,228,255,.45)';
       star(x, W / 2, y0 - 78, 9);
       x.fillStyle = 'rgba(236,243,255,.92)';
@@ -295,7 +295,7 @@ const Pdf = (() => {
     x.textAlign = 'center';
     x.fillStyle = GOLD;
     x.font = `600 26px ${SANS}`;
-    x.fillText(o.kicker, W / 2, 182);
+    if (o.kicker) x.fillText(o.kicker, W / 2, 182);
     x.fillStyle = MUTE;
     x.font = `400 30px ${SANS}`;
     x.fillText(o.label, W / 2, 252);
@@ -426,7 +426,6 @@ const Pdf = (() => {
         try { imgs.push(await bitmap(await image(id))); } catch (e) { /* a missing photo is left out */ }
       }
       await cardPages({
-        kicker: `קלף ${i + 1} מתוך ${cards.length}`,
         label: 'מאת',
         title: cd.from,
         note: [cd.staff ? 'סגל' : '', cd.at ? 'נפתח ב־' + dateHe(cd.at) : ''].filter(Boolean).join(' · '),
