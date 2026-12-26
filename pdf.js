@@ -436,7 +436,7 @@ const Pdf = (() => {
     }
     if (letter) {
       progress('המכתב לעצמך…');
-      await cardPages({ kicker: 'הקלף האחרון', label: 'מכתב', title: 'ממני, אליי', note: letter.at ? 'נפתח ב־' + dateHe(letter.at) : '', text: letter.text, imgs: [] }, meta, emit);
+      await cardPages({ label: 'מכתב', title: 'ממני, אליי', note: letter.at ? 'נפתח ב־' + dateHe(letter.at) : '', text: letter.text, imgs: [] }, meta, emit);
     }
     progress('מרכיב את הקובץ…');
     return writePdf(pages, `${title} - ${name}`);
