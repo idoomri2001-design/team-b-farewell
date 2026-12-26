@@ -218,7 +218,8 @@ const Pdf = (() => {
     x.fillStyle = 'rgba(214,230,252,.85)';
     x.font = `400 36px ${SANS}`;
     x.fillText(meta.subtitle, W / 2, 1218);
-    if (meta.range) { x.font = `400 30px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.6)'; x.fillText(meta.range, W / 2, 1272); }
+    // dates read left to right: start – end
+    if (meta.range) { x.save(); x.direction = 'ltr'; x.font = `400 30px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.6)'; x.fillText(meta.range, W / 2, 1272); x.restore(); }
   }
 
   function fillCover(x, img, dx, dy, dw, dh, r) {
