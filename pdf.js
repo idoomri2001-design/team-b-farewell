@@ -211,15 +211,18 @@ const Pdf = (() => {
     x.fillStyle = tg;
     fitFont(x, meta.title, 700, 110, SERIF, W - 2 * M);
     x.fillText(meta.title, W / 2, 960);
+    // the team under the course, then the name alone
+    if (meta.team) {
+      x.fillStyle = 'rgba(214,230,252,.85)';
+      fitFont(x, meta.team, 600, 42, SANS, W - 2 * M);
+      x.fillText(meta.team, W / 2, 1040);
+    }
     x.fillStyle = '#ffffff';
-    fitFont(x, `הקלפים של ${meta.name}`, 600, 58, SANS, W - 2 * M);
-    x.fillText(`הקלפים של ${meta.name}`, W / 2, 1070);
-    divider(x, 1140, 460, '#cfe3ff');
-    x.fillStyle = 'rgba(214,230,252,.85)';
-    x.font = `400 36px ${SANS}`;
-    x.fillText(meta.subtitle, W / 2, 1218);
+    fitFont(x, meta.name, 700, 66, SANS, W - 2 * M);
+    x.fillText(meta.name, W / 2, meta.team ? 1146 : 1080);
+    divider(x, 1206, 460, '#cfe3ff');
     // dates read left to right: start – end
-    if (meta.range) { x.save(); x.direction = 'ltr'; x.font = `400 30px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.6)'; x.fillText(meta.range, W / 2, 1272); x.restore(); }
+    if (meta.range) { x.save(); x.direction = 'ltr'; x.font = `400 32px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.7)'; x.fillText(meta.range, W / 2, 1268); x.restore(); }
     // the course's line of poetry, low on the cover
     if (meta.quote) {
       const q = meta.quote, y0 = 1440, lh = 66;
@@ -393,8 +396,7 @@ const Pdf = (() => {
       const emblem = async src => { try { return await bitmap(await (await fetch(src)).blob()); } catch (e) { return null; } };
       coverPage(x, {
         title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')], bird: await emblem('icons/pin-bird.png'),
-        subtitle: `${cards.length === 1 ? 'קלף אחד' : `${cards.length} קלפים`}${letter ? ' ומכתב אחד' : ''}`,
-        quote, range: range || (dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : '')
+        team: team && team.name, quote, range: range || (dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : '')
       });
       await emit(c, x);
     }
