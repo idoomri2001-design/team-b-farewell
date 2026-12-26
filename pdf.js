@@ -220,6 +220,15 @@ const Pdf = (() => {
     x.fillText(meta.subtitle, W / 2, 1218);
     // dates read left to right: start – end
     if (meta.range) { x.save(); x.direction = 'ltr'; x.font = `400 30px ${SANS}`; x.fillStyle = 'rgba(214,230,252,.6)'; x.fillText(meta.range, W / 2, 1272); x.restore(); }
+    // the course's line of poetry, low on the cover
+    if (meta.quote) {
+      const q = meta.quote, y0 = 1440, lh = 66;
+      x.fillStyle = 'rgba(210,228,255,.45)';
+      star(x, W / 2, y0 - 78, 9);
+      x.fillStyle = 'rgba(236,243,255,.92)';
+      q.lines.forEach((l, i) => { fitFont(x, l, 400, 44, SERIF, W - 2 * M - 40); x.fillText(l, W / 2, y0 + i * lh); });
+      if (q.by) { x.fillStyle = 'rgba(214,230,252,.6)'; x.font = `400 26px ${SANS}`; x.fillText(q.by, W / 2, y0 + q.lines.length * lh + 6); }
+    }
   }
 
   function fillCover(x, img, dx, dy, dw, dh, r) {
@@ -367,7 +376,7 @@ const Pdf = (() => {
     return new Blob(chunks, { type: 'application/pdf' });
   }
 
-  async function build({ title, name, cards, letter, image, team, range, progress = () => {} }) {
+  async function build({ title, name, cards, letter, image, team, range, quote, progress = () => {} }) {
     await fontsReady();
     const meta = { title, name, foot: (team && team.name) || title };   // the team at the foot of every page
     const pages = [];
@@ -385,7 +394,7 @@ const Pdf = (() => {
       coverPage(x, {
         title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')], bird: await emblem('icons/pin-bird.png'),
         subtitle: `${cards.length === 1 ? 'קלף אחד' : `${cards.length} קלפים`}${letter ? ' ומכתב אחד' : ''}`,
-        range: range || (dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : '')
+        quote, range: range || (dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : '')
       });
       await emit(c, x);
     }
