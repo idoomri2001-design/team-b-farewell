@@ -391,13 +391,15 @@ const Pdf = (() => {
     };
     progress('מכין את השער…');
     const dates = cards.map(c => c.at).filter(Boolean).sort((a, b) => a - b);
+    let cover = null;
     {
       const [c, x] = canvas();
       const emblem = async src => { try { return await bitmap(await (await fetch(src)).blob()); } catch (e) { return null; } };
-      coverPage(x, {
+      cover = {
         title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')], bird: await emblem('icons/pin-bird.png'),
         team: team && team.name, quote, range: range || (dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : '')
-      });
+      };
+      coverPage(x, cover);
       await emit(c, x);
     }
     // A team photo, if one was put in the site for this team (team/photos.json).
@@ -437,6 +439,12 @@ const Pdf = (() => {
     if (letter) {
       progress('המכתב לעצמך…');
       await cardPages({ label: 'מכתב', title: 'ממני, אליי', note: letter.at ? 'נפתח ב־' + dateHe(letter.at) : '', text: letter.text, imgs: [] }, meta, emit);
+    }
+    // the closing page: the cover again, without the poem
+    {
+      const [c, x] = canvas();
+      coverPage(x, Object.assign({}, cover, { quote: null }));
+      await emit(c, x, true);
     }
     progress('מרכיב את הקובץ…');
     return writePdf(pages, `${title} - ${name}`);
