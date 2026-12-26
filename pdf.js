@@ -80,7 +80,7 @@ const Pdf = (() => {
     x.textAlign = 'center';
     x.fillStyle = MUTE;
     x.font = `400 23px ${SANS}`;
-    x.fillText(`${meta.title} · ${meta.name}`, W / 2, H - 112);
+    x.fillText(`${meta.foot || meta.title} · ${meta.name}`, W / 2, H - 112);
     x.fillStyle = GOLD;
     x.font = `600 22px ${SANS}`;
     x.fillText(String(n), W / 2, H - 80);
@@ -366,9 +366,9 @@ const Pdf = (() => {
     return new Blob(chunks, { type: 'application/pdf' });
   }
 
-  async function build({ title, name, cards, letter, image, team, progress = () => {} }) {
+  async function build({ title, name, cards, letter, image, team, range, progress = () => {} }) {
     await fontsReady();
-    const meta = { title, name };
+    const meta = { title, name, foot: (team && team.name) || title };   // the team at the foot of every page
     const pages = [];
     let num = 0;
     const emit = async (c, x, bare) => {
@@ -384,7 +384,7 @@ const Pdf = (() => {
       coverPage(x, {
         title, name, emblems: [await emblem('icons/emblem-iaf.png'), await emblem('icons/emblem-course.png')], bird: await emblem('icons/pin-bird.png'),
         subtitle: `${cards.length === 1 ? 'קלף אחד' : `${cards.length} קלפים`}${letter ? ' ומכתב אחד' : ''}`,
-        range: dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : ''
+        range: range || (dates.length ? (dates.length > 1 && dateHe(dates[0]) !== dateHe(dates[dates.length - 1]) ? `${dateHe(dates[0])} – ${dateHe(dates[dates.length - 1])}` : dateHe(dates[0])) : '')
       });
       await emit(c, x);
     }

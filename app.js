@@ -263,6 +263,7 @@ function confetti(n = 90) {
 
 const APP_NAME = 'רגעים';
 const COURSE = 'קורס 47';
+const COURSE_DATES = '18.6.2026 – 30.12.2026';   // on the PDF cover
 function setHeader(eyebrow, title, chips) {
   $('#eyebrow').textContent = eyebrow || '';
   $('#title').textContent = title || COURSE;
@@ -987,7 +988,7 @@ const T = {
       const L = V.cards.find(c => c.letter);
       const blob = await Pdf.build({
         title: COURSE, name: d.me.name, cards, letter: L ? { text: L.text, at: L.at } : null,
-        team: d.team, image: id => Media.blob(id), progress
+        team: d.team, range: COURSE_DATES, image: id => Media.blob(id), progress
       });
       return { blob, name: pdfName(COURSE, d.me.name) };
     });
@@ -1590,7 +1591,7 @@ const A = {
     if (!P) return;
     await PdfUI.make(btn, async progress => {
       const blob = await Pdf.build({
-        title: COURSE, name: P.name, letter: null, team: this.teamOf(P.id),
+        title: COURSE, name: P.name, letter: null, team: this.teamOf(P.id), range: COURSE_DATES,
         cards: P.cards.map(c => { const w = this.d.people.find(p => p.id === c.from); return { from: this.name(c.from), staff: w && w.role === 'staff', text: c.text, photos: c.photos || [], at: null }; }),
         image: id => Media.blob(id, true), progress
       });
